@@ -27,6 +27,8 @@ struct App {
     slow: bool,
     pointer: Option<Gesture>,
     compact: bool,
+    sound: bool,
+    bank: usize,
 }
 impl Default for App {
     fn default() -> Self {
@@ -50,6 +52,8 @@ impl Default for App {
             slow: false,
             pointer: None,
             compact: false,
+            sound: true,
+            bank: 2,
         }
     }
 }
@@ -100,89 +104,140 @@ fn compact_layout() -> bool {
         })
         .is_some_and(|m| m.matches())
 }
-fn bead_y(r: Rod, bead: usize, compact: bool) -> usize {
-    if compact {
+fn is_large(a: &App) -> bool {
+    a.level == 2 || a.problem.a > 999 || a.problem.b > 999 || a.board.value() > 999
+}
+fn viewport() -> (f64, f64) {
+    let w = web_sys::window().unwrap();
+    (
+        w.inner_width()
+            .ok()
+            .and_then(|v| v.as_f64())
+            .unwrap_or(1024.),
+        w.inner_height()
+            .ok()
+            .and_then(|v| v.as_f64())
+            .unwrap_or(768.),
+    )
+}
+fn visible_spec(a: &App) -> (usize, usize) {
+    if !is_large(a) {
+        (4, 3)
+    } else if viewport().0 >= 960. {
+        (0, 7)
+    } else {
+        match a.bank {
+            0 => (0, 2),
+            1 => (2, 2),
+            _ => (4, 3),
+        }
+    }
+}
+fn visible_rods(a: &App) -> usize {
+    visible_spec(a).1
+}
+fn model_rod(a: &App, rod: usize) -> usize {
+    visible_spec(a).0 + rod
+}
+fn bead_y(r: Rod, bead: usize, _compact: bool) -> usize {
+    if viewport().1 < 320. {
         return if bead == 0 {
             if r.five {
-                117
+                55
             } else {
-                61
+                36
             }
         } else if bead <= r.ones as usize {
-            180 + (bead - 1) * 64
+            113 + (bead - 1) * 54
         } else {
-            242 + (bead - 1) * 64
+            118 + (bead - 1) * 54
         };
     }
     if bead == 0 {
         if r.five {
-            99
+            84
         } else {
-            55
+            48
         }
     } else if bead <= r.ones as usize {
-        152 + (bead - 1) * 38
+        136 + (bead - 1) * 52
     } else {
-        181 + bead * 31
+        158 + (bead - 1) * 52
     }
 }
 fn board_svg(a: &App) -> String {
+    let count = visible_rods(a);
+    let offset = visible_spec(a).0;
+    let compact = true;
+    let width = 60 + 110 * count;
+    let short = viewport().1 < 320.;
     let teaching = a.teaching;
     let mut s = format!(
-        r##"<svg class="soroban" data-teaching="{teaching}" viewBox="0 0 660 374" role="group" aria-label="そろばん。ひゃく、じゅう、いちのくらい"><defs><linearGradient id="wood" x2="0" y2="1"><stop stop-color="#ba7654"/><stop offset="1" stop-color="#975637"/></linearGradient><linearGradient id="bead" x2="0" y2="1"><stop stop-color="#c0a5ee"/><stop offset=".48" stop-color="#a383d6"/><stop offset="1" stop-color="#8460bb"/></linearGradient><linearGradient id="active" x2="0" y2="1"><stop stop-color="#9167c9"/><stop offset=".5" stop-color="#754aa9"/><stop offset="1" stop-color="#5c358d"/></linearGradient><filter id="shadow"><feDropShadow dx="0" dy="3" stdDeviation="2" flood-opacity=".13"/></filter></defs><rect x="12" y="8" width="636" height="354" rx="24" fill="url(#wood)" filter="url(#shadow)"/><rect x="32" y="29" width="596" height="311" rx="9" fill="#f7eddf"/><path d="M39 23h581M39 348h581" stroke="#dcab83" stroke-opacity=".5" stroke-width="2"/>"##,
+        r##"<svg class="soroban" data-teaching="{teaching}" viewBox="0 0 660 374" role="group" aria-label="そろばん、{count}けた"><defs><linearGradient id="wood" x2="0" y2="1"><stop stop-color="#ba7654"/><stop offset="1" stop-color="#975637"/></linearGradient><linearGradient id="bead" x2="0" y2="1"><stop stop-color="#c0a5ee"/><stop offset=".48" stop-color="#a383d6"/><stop offset="1" stop-color="#8460bb"/></linearGradient><linearGradient id="active" x2="0" y2="1"><stop stop-color="#9167c9"/><stop offset=".5" stop-color="#754aa9"/><stop offset="1" stop-color="#5c358d"/></linearGradient><filter id="shadow"><feDropShadow dx="0" dy="3" stdDeviation="2" flood-opacity=".13"/></filter></defs><rect x="12" y="8" width="636" height="354" rx="24" fill="url(#wood)" filter="url(#shadow)"/><rect x="32" y="29" width="596" height="311" rx="9" fill="#f7eddf"/><path d="M39 23h581M39 348h581" stroke="#dcab83" stroke-opacity=".5" stroke-width="2"/>"##,
     );
-    if a.compact {
+    if compact {
         s = s
-            .replace("0 0 660 374", "0 0 390 500")
+            .replace("0 0 660 374", "0 0 390 350")
             .replace(
                 r#"x="12" y="8" width="636" height="354""#,
-                r#"x="10" y="8" width="370" height="480""#,
+                r#"x="10" y="8" width="370" height="334""#,
             )
             .replace(
                 r#"x="32" y="29" width="596" height="311""#,
-                r#"x="25" y="26" width="340" height="445""#,
+                r#"x="25" y="26" width="340" height="305""#,
             )
-            .replace("M39 23h581M39 348h581", "M28 20h334M28 478h334");
+            .replace("M39 23h581M39 348h581", "M28 20h334M28 338h334");
     }
-    let rod_height = if a.compact { 441 } else { 309 };
-    for i in 0..3 {
-        let x = if a.compact {
-            85 + i * 110
-        } else {
-            150 + i * 180
-        };
+    if count != 3 {
+        s = s
+            .replace("0 0 390 350", &format!("0 0 {width} 350"))
+            .replace(r#"width="370""#, &format!(r#"width="{}""#, width - 20))
+            .replace(r#"width="340""#, &format!(r#"width="{}""#, width - 50))
+            .replace(
+                "M28 20h334M28 338h334",
+                &format!("M28 20h{}M28 338h{}", width - 56, width - 56),
+            );
+    }
+    let rod_height = 301;
+    for i in 0..count {
+        let x = if compact { 85 + i * 110 } else { 150 + i * 180 };
         s += &format!(
             r##"<rect x="{}" y="30" width="7" height="{rod_height}" rx="3" fill="#c9aa86"/><rect x="{}" y="30" width="2" height="{rod_height}" fill="#e4cdb1"/>"##,
             x - 3,
             x - 2
         );
     }
-    s += r##"<rect x="31" y="118" width="598" height="15" rx="3" fill="#aa6947"/><path d="M32 119h596" stroke="#d4a07a" stroke-width="3"/><circle cx="510" cy="125" r="4" fill="#fff6e6"/>"##;
-    if a.compact {
+    s += r##"<rect x="31" y="118" width="598" height="15" rx="3" fill="#aa6947"/><path d="M32 119h596" stroke="#d4a07a" stroke-width="3"/>"##;
+    if compact {
         s = s
             .replace(
                 r#"x="31" y="118" width="598""#,
-                r#"x="24" y="144" width="342""#,
+                r#"x="24" y="106" width="342""#,
             )
-            .replace("M32 119h596", "M25 145h340")
-            .replace(r#"cx="510" cy="125""#, r#"cx="305" cy="151""#);
+            .replace("M32 119h596", "M25 107h340")
+            .replace(r#"cx="510" cy="125""#, r#"cx="305" cy="113""#);
     }
-    for i in 0..3 {
-        let x = if a.compact {
-            85 + i * 110
-        } else {
-            150 + i * 180
-        };
-        let r = a.board.0[i];
+    if count != 3 {
+        s = s
+            .replace(r#"width="342""#, &format!(r#"width="{}""#, width - 48))
+            .replace("M25 107h340", &format!("M25 107h{}", width - 50))
+            .replace(
+                r#"cx="305" cy="113""#,
+                &format!(r#"cx="{}" cy="113""#, 85 + (count - 1) * 110),
+            );
+    }
+    for i in 0..count {
+        let x = if compact { 85 + i * 110 } else { 150 + i * 180 };
+        let r = a.board.0[offset + i];
         for bead in 0..5 {
             let active = if bead == 0 {
                 r.five
             } else {
                 bead <= r.ones as usize
             };
-            let y = bead_y(r, bead, a.compact);
+            let y = bead_y(r, bead, compact);
             let prev = if a.teaching && a.cursor > 0 {
-                bead_y(a.steps[a.cursor - 1].board.0[i], bead, a.compact)
+                bead_y(a.steps[a.cursor - 1].board.0[offset + i], bead, compact)
             } else {
                 y
             };
@@ -190,10 +245,10 @@ fn board_svg(a: &App) -> String {
             let focused = a.teaching
                 && a.steps
                     .get(a.cursor)
-                    .is_some_and(|st| st.rod == Some(i) && st.bead == bead);
+                    .is_some_and(|st| st.rod == Some(offset + i) && st.bead == bead);
             let label = format!(
                 "{}のくらい、{}のたま{}",
-                ["ひゃく", "じゅう", "いち"][i],
+                PLACES[offset + i],
                 if bead == 0 { 5 } else { 1 },
                 if active {
                     "、はりについている"
@@ -202,8 +257,8 @@ fn board_svg(a: &App) -> String {
                 }
             );
             // Adjacent hit rectangles meet without overlapping, including the flat edges.
-            let (half_width, half_height, visual_half, slope, middle, depth) = if a.compact {
-                (50, 32, 44, 16, 56, 18)
+            let (half_width, half_height, visual_half, slope, middle, depth) = if compact {
+                (50, if short { 27 } else { 26 }, 44, 16, 56, 18)
             } else {
                 (60, 15, 52, 20, 64, 15)
             };
@@ -225,59 +280,107 @@ fn board_svg(a: &App) -> String {
                 y - 9
             );
             if focused {
+                let hand_height = if short { 36 } else { 48 };
+                let hand_width = if short { 27 } else { 36 };
+                let hand_y = if dy < 0 {
+                    y.saturating_sub(hand_height + 4)
+                } else if short {
+                    y.saturating_sub(4)
+                } else {
+                    y + 4
+                };
+                let hand_transform = if dy < 0 {
+                    if short {
+                        "rotate(180 13.5 18)"
+                    } else {
+                        "rotate(180 18 24)"
+                    }
+                } else {
+                    ""
+                };
                 s += &format!(
-                    r##"<g transform="translate({}, {})" pointer-events="none"><g class="finger moving" style="--dy:{dy}px"><image href="/finger.svg" width="68" height="90"/><text x="72" y="62" fill="#6b4697" font-size="16" font-weight="bold">{}</text></g></g>"##,
-                    x - 20,
-                    if bead == 0 { y + 5 } else { y + 4 },
+                    r##"<g transform="translate({}, {})" pointer-events="none"><g class="finger moving" style="--dy:{dy}px"><image href="/finger.svg" width="{hand_width}" height="{hand_height}" transform="{hand_transform}"/><text x="40" y="29" fill="#6b4697" font-size="16" font-weight="bold">{}</text></g></g>"##,
+                    x - 18,
+                    hand_y,
                     if dy < 0 { "↓" } else { "↑" }
                 );
             }
         }
+    }
+    for i in 0..count {
+        let x = 85 + i * 110;
+        let label = PLACES[offset + i];
         s += &format!(
-            r##"<text x="{x}" y="393" text-anchor="middle">{}</text>"##,
-            ["ひゃくのくらい", "じゅうのくらい", "いちのくらい"][i]
+            r##"<text class="place-label" x="{x}" y="114" text-anchor="middle" dominant-baseline="middle" pointer-events="none">{label}</text>"##
         );
     }
     s += "</svg>";
+    if short {
+        s = s
+            .replace(&format!("0 0 {width} 350"), &format!("0 0 {width} 310"))
+            .replace(r#"height="334""#, r#"height="294""#)
+            .replace(r#"y="26""#, r#"y="18""#)
+            .replace(r#"height="305""#, r#"height="282""#)
+            .replace("M28 338h", "M28 298h")
+            .replace(r#"height="301""#, r#"height="272""#)
+            .replace(r#"y="106""#, r#"y="80""#)
+            .replace("M25 107h", "M25 81h")
+            .replace(r#"y="114""#, r#"y="88""#);
+    }
     s
 }
 fn render(a: &App) {
-    let mut tabs = String::new();
+    let large = is_large(a);
+    let digits_count = if large { 7 } else { 3 };
+    let digits = format!("{:0width$}", a.board.value(), width = digits_count)
+        .chars()
+        .fold(String::new(), |mut out, c| {
+            write!(out, "<span>{c}</span>").unwrap();
+            out
+        });
+    let mut ops = String::new();
+    let mut options = String::new();
     for op in [Op::Add, Op::Sub, Op::Mul, Op::Div] {
         write!(
-            tabs,
-            r##"<button class="op {}" data-action="op-{}" aria-pressed="{}"><b>{}</b>{}</button>"##,
-            if a.problem.op == op { "selected" } else { "" },
+            ops,
+            r#"<button class="op" data-action="op-{}" aria-pressed="{}"><b>{}</b>{}</button>"#,
             op_id(op),
             a.problem.op == op,
             op.symbol(),
             op.name()
         )
         .unwrap();
-    }
-    let mut digits = String::new();
-    for c in format!("{:03}", a.board.value()).chars() {
-        write!(digits, "<span>{c}</span>").unwrap();
-    }
-    let mut options = String::new();
-    for op in [Op::Add, Op::Sub, Op::Mul, Op::Div] {
         write!(
             options,
-            "<option value=\"{}\" {}>{}</option>",
+            r#"<option value="{}" {}>{}</option>"#,
             op_id(op),
             if op == a.problem.op { "selected" } else { "" },
             op.symbol()
         )
         .unwrap();
     }
-    let lesson_text = if a.teaching {
-        a.steps.get(a.cursor).map(|s| s.text.as_str()).unwrap_or("")
-    } else {
-        "うえのたまは「5」、したのたまは ひとつで「1」。まんなかの はりに くっついた たまを かぞえるよ。"
-    };
-    let panel = if a.teaching {
+    let mut banks = String::new();
+    for (i, label) in ["ひゃくまん", "まん・せん", "ひゃく〜いち"]
+        .iter()
+        .enumerate()
+    {
+        write!(
+            banks,
+            r#"<button data-action="bank-{i}" aria-pressed="{}">{label}</button>"#,
+            a.bank == i
+        )
+        .unwrap();
+    }
+    let equation = format!(
+        r#"<div class="equation"><span>{}</span><span class="math-op">{}</span><span>{}</span><span class="equals">=</span><span class="answer-question">?</span></div>"#,
+        a.problem.a,
+        a.problem.op.symbol(),
+        a.problem.b
+    );
+    let lesson_text = a.steps.get(a.cursor).map(|s| s.text.as_str()).unwrap_or("");
+    let primary = if a.teaching {
         format!(
-            r##"<section class="lesson-panel" aria-label="おてほん"><div class="lesson-heading"><b>☞ おてほん</b><span>{} / {}</span></div><p class="lesson-text" aria-live="polite">{lesson_text}</p><div class="lesson-controls"><button data-action="pause">{}</button><button data-action="step" {}>1て すすむ →</button><button data-action="practice" aria-label="じぶんで やってみる">じぶんで</button></div><div class="speed"><label><input id="slow" type="checkbox" {}> もっと ゆっくり</label></div></section>"##,
+            r#"<section class="lesson-panel"><div class="lesson-heading">☞ おてほん <span>{} / {}</span></div><p class="lesson-text" role="status">{lesson_text}</p><div class="lesson-controls"><button data-action="pause">{}</button><button data-action="step" {}>1て すすむ →</button></div><button class="practice-button" data-action="practice">じぶんで やってみる</button><label class="speed"><input id="slow" type="checkbox" {}>もっと ゆっくり</label></section>"#,
             a.cursor + 1,
             a.steps.len(),
             if a.paused {
@@ -293,37 +396,33 @@ fn render(a: &App) {
             if a.slow { "checked" } else { "" }
         )
     } else {
-        r##"<div class="help-row"><span>わからない ときは →</span><button class="teach-button" data-action="teach">☞ おしえて</button></div>"##.into()
+        format!(
+            r#"<div class="feedback {}" role="status">{}</div><div class="actions"><button class="check-button" data-action="check">✓ こたえあわせ</button><button class="next-button" data-action="next">つぎへ →</button><button class="teach-button" data-action="teach">☞ おしえて</button><button class="edit-button" data-action="edit">⚙ もんだい</button></div>"#,
+            if a.success { "success" } else { "" },
+            a.message
+        )
     };
-    let compact = a.compact;
+    let count = visible_rods(a);
+    let teaching = a.teaching;
+    let sound = a.sound;
     let html = format!(
         r##"
-<header><a class="brand" href="/" aria-label="そろばんのもり ホーム"><span class="brand-icon">☷</span>そろばんのもり<span class="brand-dot">.</span></a><span class="header-note">ちいさな「できた！」を、ひとつずつ。</span><span class="badge">はじめての そろばん</span></header>
-<main data-compact="{compact}"><div class="intro"><div><div class="eyebrow">あそんで、うごかして、まなぼう</div><h1>たまを うごかすと、<br class="mobile-break">すうじが わかる。</h1><p>きょうは どんな「できた！」に あえるかな？</p></div><div class="progress"><span>✦</span><div><b>{} もん</b><small>きょうの できた！</small></div></div></div>
-<div class="workspace"><section class="practice" aria-label="そろばんのれんしゅう"><div class="practice-top"><span class="section-label"><i></i> れんしゅう</span><label class="level-label">レベル <select id="level"><option value="0" {}>はじめの いっぽ</option><option value="1" {}>ちょっと ちょうせん</option></select></label></div><nav class="operations" aria-label="けいさんのしゅるい">{tabs}</nav>
-<div class="problem"><div class="problem-caption">この こたえを そろばんで つくろう</div><div class="equation"><span>{}</span><span class="math-op">{}</span><span>{}</span><span class="equals">=</span><span class="answer-question">?</span></div><button class="edit-button" data-action="edit">✎ もんだいを いれる</button></div>
-{panel}<div class="board-head"><span>いまの そろばん</span><div class="number" aria-label="いまのかず {}">{digits}</div><button class="reset" data-action="clear" {}>↻ ゼロに もどす</button></div><div class="board-wrap">{}</div><div class="place-labels"><span>ひゃくのくらい</span><span>じゅうのくらい</span><span>いちのくらい</span></div><p class="board-tip">↕ たまを タップ、または ゆびで うごかしてね</p>
-<div class="feedback {}" role="status">{} {}</div><div class="actions"><button class="check-button" data-action="check" {}>こたえあわせ <span>✓</span></button><button class="next-button" data-action="next">つぎの もんだい <span>→</span></button></div></section>
-<aside><section class="guide"><div class="section-label">いっしょに やってみよう</div><div class="mascot" aria-hidden="true"><span class="ear left"></span><span class="ear right"></span><div class="face"><span>•</span><span>ᴗ</span><span>•</span></div><span class="cheek c-left"></span><span class="cheek c-right"></span></div><span class="guide-kicker">もりの そろばん せんせい</span><h2>はじめてでも、だいじょうぶ。</h2><p class="guide-text">うえのたまは「5」、したのたまは ひとつで「1」。まんなかの はりに くっついた たまを かぞえるよ。</p></section>
-<section class="little-note"><span>✧</span><div><h3>まちがえても だいじょうぶ。</h3><p>なんどでも やってみよう。<br>じぶんの ペースで いいんだよ。</p></div></section><details class="parents"><summary>おうちのかたへ</summary><p>3桁の日本式そろばんです。上の珠は5、下の珠は各1。梁に寄せた珠だけを数えます。タップ・上下スワイプ、または Tab と Enter / Space で操作できます。</p><p>お手本は、数の理解を助ける導入です。掛け算は繰り返す足し算、割り算は繰り返す引き算で示します。伝統的な乗除算の運珠法ではありません。自動出題の割り算は割り切れる整数のみ。入力は0〜999、答えも0〜999の整数です。</p><p>お手本の途中は珠を交換しているため、表示される数が一時的に計算結果と異なる場合があります。</p></details></aside></div>
-<footer><span>そろばんのもり</span><span>ひとつ うごかす。ひとつ わかる。</span><span>保護者のかたと いっしょに あそぼう</span></footer></main>
-<div id="editor" class="modal" hidden><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="edit-title"><h2 id="edit-title">もんだいを つくろう</h2><p>0〜999 の すうじを いれてね。</p><form id="problem-form"><div class="editor-row"><label>はじめの かず<input id="a" type="number" min="0" max="999" value="{}" required></label><label>けいさん<select id="custom-op">{}</select></label><label>つぎの かず<input id="b" type="number" min="0" max="999" value="{}" required></label></div><p id="edit-error" role="alert"></p><div class="actions"><button class="check-button" type="submit">この もんだいにする</button><button class="next-button" type="button" data-action="close">とじる</button></div></form></div></div>
+<div class="app-shell"><section class="left-pane"><header><a class="brand" href="/" aria-label="そろばんのもり"><span class="brand-icon">☷</span>そろばんのもり</a><button class="sound-button" data-action="sound" aria-pressed="{sound}" aria-label="こうかおん {}">♪ {}</button></header><main data-large="{large}" data-teaching="{teaching}">{equation}<div class="board-head"><div class="number" aria-label="いまのかず {}">{digits}</div><button class="reset" data-action="clear" {} aria-label="ゼロに もどす">↻</button></div><div class="bank-tabs" {} aria-label="うつす くらい">{banks}</div>{primary}</main><div class="progress"><span>✦</span><b>{} もん</b><small>できた！</small></div></section><section class="board-region" aria-label="{}けたの そろばん"><div class="board-wrap">{}</div></section></div>
+<div id="editor" class="modal" hidden><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="edit-title"><div class="dialog-title"><h2 id="edit-title">もんだいを えらぼう</h2><button type="button" data-action="close" aria-label="とじる">×</button></div><label class="level-label">レベル<select id="level"><option value="0" {}>はじめの いっぽ</option><option value="1" {}>ちょっと ちょうせん</option><option value="2" {}>おおきなかず（7けた）</option></select></label><nav class="operations">{ops}</nav><form id="problem-form"><div class="editor-row"><label>はじめの かず<input id="a" type="number" min="0" max="9999999" value="{}" required></label><label>けいさん<select id="custom-op">{options}</select></label><label>つぎの かず<input id="b" type="number" min="0" max="9999999" value="{}" required></label></div><p id="edit-error" role="alert">0〜9,999,999 の せいすうで つくれるよ。</p><button class="check-button" type="submit">この もんだいで あそぶ →</button></form><p class="parent-note">うえのたまは5、したはひとつで1。はりに ついたたまを かぞえよう。大きな乗除算は位ごとのまとまりで説明します。</p></div></div>
+<div class="portrait-note"><div class="rotate-icon" aria-hidden="true">▯ ↷ ▭</div><h1>よこに してね</h1><p>そろばんを おおきく つかうために、<br>スマートフォン・タブレットを<br>よこむきに して あそぼう。</p><button class="start-landscape" data-action="landscape">よこがめんで はじめる →</button><p id="orientation-help">うまく かわらない ときは、<br>がめんの かいてんロックを はずしてね。</p><span>♪ たまを うごかすと おとが なるよ</span></div>
 "##,
-        a.solved,
-        if a.level == 0 { "selected" } else { "" },
-        if a.level == 1 { "selected" } else { "" },
-        a.problem.a,
-        a.problem.op.symbol(),
-        a.problem.b,
+        if sound { "あり" } else { "なし" },
+        if sound { "あり" } else { "なし" },
         a.board.value(),
         if a.teaching { "disabled" } else { "" },
+        if !large { "hidden" } else { "" },
+        a.solved,
+        count,
         board_svg(a),
-        if a.success { "success" } else { "" },
-        if a.success { "✦" } else { "✧" },
-        a.message,
-        if a.teaching { "disabled" } else { "" },
+        if a.level == 0 { "selected" } else { "" },
+        if a.level == 1 { "selected" } else { "" },
+        if a.level == 2 { "selected" } else { "" },
         a.problem.a,
-        options,
         a.problem.b
     );
     document()
@@ -334,15 +433,17 @@ fn render(a: &App) {
 // Keep the touched SVG and controls alive until the browser completes its touch sequence.
 // Replacing the whole page on pointerup can swallow the next tap on mobile browsers.
 fn render_board(a: &App) {
-    for rod in 0..3 {
+    let count = visible_rods(a);
+    for rod in 0..count {
         for bead in 0..5 {
             let selector = format!("[data-rod='{rod}'][data-bead='{bead}']");
             if let Ok(Some(g)) = document().query_selector(&selector) {
                 let initial: i32 = g.get_attribute("data-y").unwrap().parse().unwrap();
-                let dy = bead_y(a.board.0[rod], bead, a.compact) as i32 - initial;
+                let dy = bead_y(a.board.0[model_rod(a, rod)], bead, a.compact || count > 3) as i32
+                    - initial;
                 let _ = g.set_attribute("transform", &format!("translate(0 {dy})"));
                 let _ = g.remove_attribute("data-grabbed");
-                let r = a.board.0[rod];
+                let r = a.board.0[model_rod(a, rod)];
                 let active = if bead == 0 {
                     r.five
                 } else {
@@ -350,7 +451,7 @@ fn render_board(a: &App) {
                 };
                 let label = format!(
                     "{}のくらい、{}のたま、{}",
-                    ["ひゃく", "じゅう", "いち"][rod],
+                    PLACES[model_rod(a, rod)],
                     if bead == 0 { 5 } else { 1 },
                     if active {
                         "はりについている"
@@ -371,7 +472,11 @@ fn render_board(a: &App) {
     }
     if let Ok(Some(number)) = document().query_selector(".number") {
         let _ = number.set_attribute("aria-label", &format!("いまのかず {}", a.board.value()));
-        let digits = format!("{:03}", a.board.value());
+        let digits = format!(
+            "{:0width$}",
+            a.board.value(),
+            width = if is_large(a) { 7 } else { 3 }
+        );
         for (i, c) in digits.chars().enumerate() {
             if let Ok(Some(span)) = number.query_selector(&format!("span:nth-child({})", i + 1)) {
                 span.set_text_content(Some(&c.to_string()));
@@ -391,12 +496,63 @@ fn render_board(a: &App) {
         )));
     }
 }
+async fn request_landscape() {
+    // Fullscreen is required for orientation locking in supporting mobile browsers.
+    // Unsupported browsers keep the manual rotation instructions usable.
+    let doc = document();
+    if let Some(root) = doc.document_element() {
+        if let Ok(f) = js_sys::Reflect::get(&root, &JsValue::from_str("requestFullscreen")) {
+            if let Ok(f) = f.dyn_into::<js_sys::Function>() {
+                if let Ok(v) = f.call0(&root) {
+                    if let Ok(p) = v.dyn_into::<js_sys::Promise>() {
+                        let _ = wasm_bindgen_futures::JsFuture::from(p).await;
+                    }
+                }
+            }
+        }
+    }
+    let attempt = || -> Result<js_sys::Promise, JsValue> {
+        let screen =
+            js_sys::Reflect::get(&web_sys::window().unwrap(), &JsValue::from_str("screen"))?;
+        let orientation = js_sys::Reflect::get(&screen, &JsValue::from_str("orientation"))?;
+        let lock = js_sys::Reflect::get(&orientation, &JsValue::from_str("lock"))?
+            .dyn_into::<js_sys::Function>()?;
+        lock.call1(&orientation, &JsValue::from_str("landscape"))?
+            .dyn_into::<js_sys::Promise>()
+    };
+    let locked = if let Ok(p) = attempt() {
+        wasm_bindgen_futures::JsFuture::from(p).await.is_ok()
+    } else {
+        false
+    };
+    if !locked {
+        if let Some(help) = doc.get_element_by_id("orientation-help") {
+            help.set_text_content(Some("このブラウザーでは じどうで かえられないよ。かいてんロックを はずして、たんまつを よこにしてね。"));
+        }
+    }
+}
 fn action(name: &str) {
     APP.with(|state| {
         let mut a = state.borrow_mut();
         match name {
+            "landscape" => {
+                wasm_bindgen_futures::spawn_local(request_landscape());
+                return;
+            }
+            n if n.starts_with("bank-") => {
+                a.bank = n[5..].parse().unwrap_or(2);
+            }
+            "sound" => {
+                a.sound = !a.sound;
+                super::sound::set_preference(a.sound);
+                super::sound::unlock(a.sound);
+                super::sound::play(a.sound, super::sound::Cue::Bead);
+            }
             "next" => new_problem(&mut a),
             "clear" if !a.teaching => {
+                if a.board.value() != 0 {
+                    super::sound::play(a.sound, super::sound::Cue::Bead);
+                }
                 a.board = Board::default();
                 a.success = false;
                 a.message = "ゼロに なったよ。もういちど やってみよう。".into();
@@ -406,6 +562,7 @@ fn action(name: &str) {
                     if !a.scored {
                         a.scored = true;
                         a.solved += 1;
+                        super::sound::play(a.sound, super::sound::Cue::Correct);
                     }
                     a.success = true;
                     a.message = "せいかい！ じょうずに できたね！".into();
@@ -462,24 +619,25 @@ fn action(name: &str) {
             _ => return,
         }
         render(&a);
-        if a.compact {
-            let selector = match name {
-                "teach" => Some(".lesson-panel"),
-                "practice" | "next" => Some(".problem"),
-                _ => None,
-            };
-            if let Some(selector) = selector {
-                if let Ok(Some(el)) = document().query_selector(selector) {
-                    el.scroll_into_view();
-                }
-            }
-        }
     });
 }
 fn advance(a: &mut App) {
     if a.cursor + 1 < a.steps.len() {
+        let before = a.board.value();
         a.cursor += 1;
         a.board = a.steps[a.cursor].board.clone();
+        if let Some(rod) = a.steps[a.cursor].rod {
+            a.bank = if rod < 2 {
+                0
+            } else if rod < 4 {
+                1
+            } else {
+                2
+            };
+        }
+        if a.board.value() != before {
+            super::sound::play(a.sound, super::sound::Cue::Bead);
+        }
         a.ticks = 0;
     } else {
         a.paused = true;
@@ -491,6 +649,23 @@ fn bead(el: &Element) -> Option<(usize, usize)> {
         e.get_attribute("data-rod")?.parse().ok()?,
         e.get_attribute("data-bead")?.parse().ok()?,
     ))
+}
+fn bead_at_point(svg: &Element, p: &PointerEvent, count: usize) -> Option<(usize, usize)> {
+    let x = p.client_x() as f64;
+    let y = p.client_y() as f64;
+    for rod in 0..count {
+        for bead in 0..5 {
+            if let Ok(Some(hit)) =
+                svg.query_selector(&format!("[data-rod='{rod}'][data-bead='{bead}'] .bead-hit"))
+            {
+                let r = hit.get_bounding_client_rect();
+                if x >= r.left() && x < r.right() && y >= r.top() && y < r.bottom() {
+                    return Some((rod, bead));
+                }
+            }
+        }
+    }
+    None
 }
 fn focus(el: &Element) {
     if let Ok(f) = js_sys::Reflect::get(el, &JsValue::from_str("focus")) {
@@ -507,12 +682,14 @@ pub fn start() -> Result<(), JsValue> {
     APP.with(|a| {
         let mut a = a.borrow_mut();
         a.compact = compact_layout();
+        a.sound = super::sound::preference();
         render(&a);
     });
     let click = Closure::<dyn FnMut(web_sys::Event)>::new(|e: web_sys::Event| {
         if let Some(el) = element(&e) {
             if let Ok(Some(button)) = el.closest("[data-action]") {
                 if !button.has_attribute("disabled") {
+                    APP.with(|a| super::sound::unlock(a.borrow().sound));
                     action(&button.get_attribute("data-action").unwrap());
                 }
             }
@@ -524,10 +701,8 @@ pub fn start() -> Result<(), JsValue> {
         if !p.is_primary() || p.button() != 0 {
             return;
         }
+        APP.with(|a| super::sound::unlock(a.borrow().sound));
         let Some(el) = p.target().and_then(|t| t.dyn_into::<Element>().ok()) else {
-            return;
-        };
-        let Some((rod, bead)) = bead(&el) else {
             return;
         };
         let Some(svg) = el.closest(".soroban").ok().flatten() else {
@@ -538,12 +713,25 @@ pub fn start() -> Result<(), JsValue> {
             if a.teaching || a.pointer.is_some() {
                 return;
             }
+            // Mobile browsers may retarget an edge touch to a nearby button.
+            // Resolve the bead from its actual rectangle and the original coordinates.
+            let selected = if p.is_trusted() {
+                bead_at_point(&svg, &p, visible_rods(&a))
+            } else {
+                bead(&el)
+            };
+            let Some((rod, bead)) = selected else {
+                return;
+            };
             // Capture on the stable SVG so dragging past a bead or the frame keeps working.
             let _ = svg.set_pointer_capture(p.pointer_id());
             let _ = svg.set_attribute("data-dragging", "true");
-            if let Ok(Some(g)) = el.closest("[data-rod]") {
+            if let Ok(Some(g)) =
+                svg.query_selector(&format!("[data-rod='{rod}'][data-bead='{bead}']"))
+            {
                 let _ = g.set_attribute("data-grabbed", "true");
             }
+            let rod = model_rod(&a, rod);
             a.pointer = Some(Gesture {
                 id: p.pointer_id(),
                 rod,
@@ -574,6 +762,7 @@ pub fn start() -> Result<(), JsValue> {
             if a.teaching {
                 return;
             }
+            let before = a.board.value();
             let dx = (p.client_x() - g.x).abs();
             let dy = p.client_y() - g.y;
             // A sideways gesture is not a bead move. Small finger wobble remains a tap.
@@ -591,6 +780,9 @@ pub fn start() -> Result<(), JsValue> {
                 }
                 a.success = false;
                 a.message = "できたら「こたえあわせ」を おしてね。".into();
+            }
+            if a.board.value() != before {
+                super::sound::play(a.sound, super::sound::Cue::Bead);
             }
             render_board(&a);
         });
@@ -625,21 +817,13 @@ pub fn start() -> Result<(), JsValue> {
     let resize = Closure::<dyn FnMut()>::new(|| {
         APP.with(|a| {
             let mut a = a.borrow_mut();
-            let compact = compact_layout();
-            let cancelled = a.pointer.take().is_some();
-            if a.compact != compact {
-                a.compact = compact;
-                // Only replace the board layout: an open problem dialog, its typed
-                // values, focus and validation message must survive rotation.
-                if let Ok(Some(svg)) = document().query_selector(".soroban") {
-                    svg.set_outer_html(&board_svg(&a));
-                }
-                if let Ok(Some(main)) = document().query_selector("main") {
-                    let _ =
-                        main.set_attribute("data-compact", if compact { "true" } else { "false" });
-                }
-            } else if cancelled {
-                render_board(&a);
+            a.compact = compact_layout();
+            a.pointer = None;
+            if viewport().0 <= viewport().1 {
+                a.paused = true;
+            }
+            if let Ok(Some(svg)) = document().query_selector(".soroban") {
+                svg.set_outer_html(&board_svg(&a));
             }
         })
     });
@@ -655,9 +839,12 @@ pub fn start() -> Result<(), JsValue> {
                 .unwrap()
                 .has_attribute("hidden")
         {
-            let first = document().get_element_by_id("a").unwrap();
+            let first = document()
+                .query_selector("[data-action=close]")
+                .unwrap()
+                .unwrap();
             let last = document()
-                .query_selector("[data-action='close']")
+                .query_selector("#problem-form button[type=submit]")
                 .unwrap()
                 .unwrap();
             if let Some(active) = document().active_element() {
@@ -675,13 +862,19 @@ pub fn start() -> Result<(), JsValue> {
             action("close");
         }
         if e.key() == "Enter" || e.key() == " " {
+            APP.with(|a| super::sound::unlock(a.borrow().sound));
             if let Some(el) = e.target().and_then(|t| t.dyn_into::<Element>().ok()) {
                 if let Some((r, b)) = bead(&el) {
                     e.prevent_default();
                     APP.with(|a| {
                         let mut a = a.borrow_mut();
                         if !a.teaching {
-                            a.board.touch(r, b);
+                            let rod = model_rod(&a, r);
+                            let before = a.board.value();
+                            a.board.touch(rod, b);
+                            if a.board.value() != before {
+                                super::sound::play(a.sound, super::sound::Cue::Bead);
+                            }
                             a.success = false;
                             render(&a);
                             if let Ok(Some(next)) = document()
@@ -738,7 +931,7 @@ pub fn start() -> Result<(), JsValue> {
                 .dyn_into::<HtmlInputElement>()
                 .unwrap()
                 .value()
-                .parse::<u16>()
+                .parse::<u32>()
                 .ok()
         };
         let p = val("a").zip(val("b")).map(|(a, b)| Problem {
@@ -753,9 +946,12 @@ pub fn start() -> Result<(), JsValue> {
                     .value(),
             ),
         });
-        if let Some(p) = p.filter(|p| p.a <= 999 && p.b <= 999 && p.answer().is_some()) {
+        if let Some(p) = p.filter(|p| p.answer().is_some()) {
             APP.with(|a| {
                 let mut a = a.borrow_mut();
+                if p.a > 999 || p.b > 999 || p.answer().unwrap() > 999 {
+                    a.level = 2;
+                }
                 a.problem = p;
                 a.scored = false;
                 reset(&mut a);
@@ -766,7 +962,7 @@ pub fn start() -> Result<(), JsValue> {
                 .get_element_by_id("edit-error")
                 .unwrap()
                 .set_text_content(Some(
-                    "こたえが 0〜999 の せいすうになる もんだいにしてね。0 では われないよ。",
+                    "こたえが 0〜9999999 の せいすうになる もんだいにしてね。0 では われないよ。",
                 ));
         }
     });
@@ -775,7 +971,7 @@ pub fn start() -> Result<(), JsValue> {
     let timer = Closure::<dyn FnMut()>::new(|| {
         APP.with(|a| {
             let mut a = a.borrow_mut();
-            if a.teaching && !a.paused {
+            if a.teaching && !a.paused && viewport().0 > viewport().1 {
                 a.ticks += 1;
                 if a.ticks >= if a.slow { 8 } else { 5 } {
                     advance(&mut a);
