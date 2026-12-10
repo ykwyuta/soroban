@@ -1,5 +1,7 @@
 use super::*;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+#[path = "view.rs"]
+mod view;
 use std::fmt::Write;
 use wasm_bindgen::JsCast;
 use web_sys::{Element, HtmlInputElement, HtmlSelectElement, PointerEvent};
@@ -57,7 +59,7 @@ impl Default for App {
         }
     }
 }
-thread_local! { static APP: RefCell<App> = RefCell::new(App::default()); }
+thread_local! { static APP: RefCell<App> = RefCell::new(App::default()); static SIZE: Cell<(f64,f64)> = const {Cell::new((1024.,768.))}; }
 fn document() -> web_sys::Document {
     web_sys::window().unwrap().document().unwrap()
 }
@@ -107,18 +109,23 @@ fn compact_layout() -> bool {
 fn is_large(a: &App) -> bool {
     a.level == 2 || a.problem.a > 999 || a.problem.b > 999 || a.board.value() > 999
 }
-fn viewport() -> (f64, f64) {
+fn measure_viewport() {
     let w = web_sys::window().unwrap();
-    (
-        w.inner_width()
-            .ok()
-            .and_then(|v| v.as_f64())
-            .unwrap_or(1024.),
-        w.inner_height()
-            .ok()
-            .and_then(|v| v.as_f64())
-            .unwrap_or(768.),
-    )
+    SIZE.with(|s| {
+        s.set((
+            w.inner_width()
+                .ok()
+                .and_then(|v| v.as_f64())
+                .unwrap_or(1024.),
+            w.inner_height()
+                .ok()
+                .and_then(|v| v.as_f64())
+                .unwrap_or(768.),
+        ))
+    });
+}
+fn viewport() -> (f64, f64) {
+    SIZE.with(Cell::get)
 }
 fn visible_spec(a: &App) -> (usize, usize) {
     if !is_large(a) {
@@ -330,6 +337,9 @@ fn board_svg(a: &App) -> String {
     s
 }
 fn render(a: &App) {
+    if view::fast_render(a) {
+        return;
+    }
     let large = is_large(a);
     let digits_count = if large { 7 } else { 3 };
     let digits = format!("{:0width$}", a.board.value(), width = digits_count)
@@ -429,71 +439,13 @@ fn render(a: &App) {
         .get_element_by_id("app")
         .unwrap()
         .set_inner_html(&html);
+    view::refresh(a);
 }
 // Keep the touched SVG and controls alive until the browser completes its touch sequence.
 // Replacing the whole page on pointerup can swallow the next tap on mobile browsers.
 fn render_board(a: &App) {
-    let count = visible_rods(a);
-    for rod in 0..count {
-        for bead in 0..5 {
-            let selector = format!("[data-rod='{rod}'][data-bead='{bead}']");
-            if let Ok(Some(g)) = document().query_selector(&selector) {
-                let initial: i32 = g.get_attribute("data-y").unwrap().parse().unwrap();
-                let dy = bead_y(a.board.0[model_rod(a, rod)], bead, a.compact || count > 3) as i32
-                    - initial;
-                let _ = g.set_attribute("transform", &format!("translate(0 {dy})"));
-                let _ = g.remove_attribute("data-grabbed");
-                let r = a.board.0[model_rod(a, rod)];
-                let active = if bead == 0 {
-                    r.five
-                } else {
-                    bead <= r.ones as usize
-                };
-                let label = format!(
-                    "{}のくらい、{}のたま、{}",
-                    PLACES[model_rod(a, rod)],
-                    if bead == 0 { 5 } else { 1 },
-                    if active {
-                        "はりについている"
-                    } else {
-                        "はりからはなれている"
-                    }
-                );
-                let _ = g.set_attribute("aria-label", &label);
-                if let Ok(Some(path)) = g.query_selector("path") {
-                    let _ = path
-                        .set_attribute("fill", if active { "url(#active)" } else { "url(#bead)" });
-                }
-            }
-        }
-    }
-    if let Ok(Some(svg)) = document().query_selector(".soroban") {
-        let _ = svg.remove_attribute("data-dragging");
-    }
-    if let Ok(Some(number)) = document().query_selector(".number") {
-        let _ = number.set_attribute("aria-label", &format!("いまのかず {}", a.board.value()));
-        let digits = format!(
-            "{:0width$}",
-            a.board.value(),
-            width = if is_large(a) { 7 } else { 3 }
-        );
-        for (i, c) in digits.chars().enumerate() {
-            if let Ok(Some(span)) = number.query_selector(&format!("span:nth-child({})", i + 1)) {
-                span.set_text_content(Some(&c.to_string()));
-            }
-        }
-    }
-    if let Ok(Some(feedback)) = document().query_selector(".feedback") {
-        feedback.set_class_name(if a.success {
-            "feedback success"
-        } else {
-            "feedback"
-        });
-        feedback.set_text_content(Some(&format!(
-            "{} {}",
-            if a.success { "✦" } else { "✧" },
-            a.message
-        )));
+    if !view::update_board(a) {
+        render(a);
     }
 }
 async fn request_landscape() {
@@ -650,18 +602,38 @@ fn bead(el: &Element) -> Option<(usize, usize)> {
         e.get_attribute("data-bead")?.parse().ok()?,
     ))
 }
-fn bead_at_point(svg: &Element, p: &PointerEvent, count: usize) -> Option<(usize, usize)> {
-    let x = p.client_x() as f64;
-    let y = p.client_y() as f64;
+fn bead_at_point(svg: &Element, p: &PointerEvent, a: &App) -> Option<(usize, usize)> {
+    // One geometry read, then numeric hit testing; retain exact edge behaviour on mobile.
+    let matrix = svg
+        .dyn_ref::<web_sys::SvgGraphicsElement>()?
+        .get_screen_ctm()?;
+    let (ma, mb, mc, md, me, mf) = (
+        matrix.a() as f64,
+        matrix.b() as f64,
+        matrix.c() as f64,
+        matrix.d() as f64,
+        matrix.e() as f64,
+        matrix.f() as f64,
+    );
+    let determinant = ma * md - mb * mc;
+    if determinant.abs() < f64::EPSILON {
+        return None;
+    }
+    let px = p.client_x() as f64 - me;
+    let py = p.client_y() as f64 - mf;
+    let x = (md * px - mc * py) / determinant;
+    let y = (ma * py - mb * px) / determinant;
+    let (offset, count) = visible_spec(a);
+    let half = if viewport().1 < 320. { 27. } else { 26. };
     for rod in 0..count {
+        let center = (85 + rod * 110) as f64;
+        if x < center - 50. || x >= center + 50. {
+            continue;
+        }
         for bead in 0..5 {
-            if let Ok(Some(hit)) =
-                svg.query_selector(&format!("[data-rod='{rod}'][data-bead='{bead}'] .bead-hit"))
-            {
-                let r = hit.get_bounding_client_rect();
-                if x >= r.left() && x < r.right() && y >= r.top() && y < r.bottom() {
-                    return Some((rod, bead));
-                }
+            let center = bead_y(a.board.0[offset + rod], bead, true) as f64;
+            if y >= center - half && y < center + half {
+                return Some((rod, bead));
             }
         }
     }
@@ -679,12 +651,14 @@ fn element(e: &web_sys::Event) -> Option<Element> {
 }
 #[wasm_bindgen(start)]
 pub fn start() -> Result<(), JsValue> {
+    measure_viewport();
     APP.with(|a| {
         let mut a = a.borrow_mut();
         a.compact = compact_layout();
         a.sound = super::sound::preference();
         render(&a);
     });
+    super::sound::prepare_when_idle();
     let click = Closure::<dyn FnMut(web_sys::Event)>::new(|e: web_sys::Event| {
         if let Some(el) = element(&e) {
             if let Ok(Some(button)) = el.closest("[data-action]") {
@@ -716,7 +690,7 @@ pub fn start() -> Result<(), JsValue> {
             // Mobile browsers may retarget an edge touch to a nearby button.
             // Resolve the bead from its actual rectangle and the original coordinates.
             let selected = if p.is_trusted() {
-                bead_at_point(&svg, &p, visible_rods(&a))
+                bead_at_point(&svg, &p, &a)
             } else {
                 bead(&el)
             };
@@ -725,12 +699,7 @@ pub fn start() -> Result<(), JsValue> {
             };
             // Capture on the stable SVG so dragging past a bead or the frame keeps working.
             let _ = svg.set_pointer_capture(p.pointer_id());
-            let _ = svg.set_attribute("data-dragging", "true");
-            if let Ok(Some(g)) =
-                svg.query_selector(&format!("[data-rod='{rod}'][data-bead='{bead}']"))
-            {
-                let _ = g.set_attribute("data-grabbed", "true");
-            }
+            view::grab(rod, bead);
             let rod = model_rod(&a, rod);
             a.pointer = Some(Gesture {
                 id: p.pointer_id(),
@@ -815,6 +784,7 @@ pub fn start() -> Result<(), JsValue> {
         .add_event_listener_with_callback("blur", blur.as_ref().unchecked_ref())?;
     blur.forget();
     let resize = Closure::<dyn FnMut()>::new(|| {
+        measure_viewport();
         APP.with(|a| {
             let mut a = a.borrow_mut();
             a.compact = compact_layout();
@@ -825,6 +795,7 @@ pub fn start() -> Result<(), JsValue> {
             if let Ok(Some(svg)) = document().query_selector(".soroban") {
                 svg.set_outer_html(&board_svg(&a));
             }
+            view::refresh(&a);
         })
     });
     web_sys::window()

@@ -1,4 +1,3 @@
-@import url("https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;600;700;800&display=swap");
 :root {
   --purple: #7953a4;
   --ink: #3c3444;
@@ -19,7 +18,8 @@ body,
 body {
   background: var(--cream);
   color: var(--ink);
-  font-family: "Noto Sans JP", system-ui, sans-serif;
+  font-family:
+    "Hiragino Maru Gothic ProN", "Yu Gothic", "Noto Sans", system-ui, sans-serif;
 }
 button,
 input,
@@ -312,7 +312,7 @@ main[data-large="true"] .number span:nth-child(5) {
 .bead:focus {
   outline: none;
 }
-.bead:focus path:first-of-type,
+.bead:focus-visible path:first-of-type,
 .bead[data-grabbed] path:first-of-type {
   stroke: #e3a23a;
   stroke-width: 4;
@@ -896,4 +896,9 @@ main[data-teaching="true"] > .bank-tabs {
   main[data-large="true"] .equation .equals {
     font-size: 12px;
   }
+}
+
+button:active:not(:disabled) {
+  filter: brightness(0.92);
+  transform: translateY(1px);
 }

@@ -7,7 +7,8 @@
     "dev": "npm run build && wrangler dev --port 3000",
     "deploy": "npm run build && wrangler deploy",
     "test": "cargo test --locked",
-    "test:e2e": "node tests/browser.cjs"
+    "test:e2e": "node tests/browser.cjs",
+    "test:perf": "node tests/performance.cjs"
   },
   "devDependencies": {
     "wrangler": "4.50.0",
