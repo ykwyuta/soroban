@@ -1,0 +1,16 @@
+{
+  "name": "soroban-no-mori",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "build": "bash scripts/build.sh",
+    "dev": "npm run build && wrangler dev --port 3000",
+    "deploy": "npm run build && wrangler deploy",
+    "test": "cargo test --locked",
+    "test:e2e": "node tests/browser.cjs"
+  },
+  "devDependencies": {
+    "wrangler": "4.50.0",
+    "playwright": "1.56.1"
+  }
+}
