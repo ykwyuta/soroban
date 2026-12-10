@@ -24,13 +24,16 @@ struct App {
     steps: Vec<Step>,
     cursor: usize,
     teaching: bool,
+    animate: bool,
     paused: bool,
     ticks: u8,
     slow: bool,
     pointer: Option<Gesture>,
     compact: bool,
     sound: bool,
-    bank: usize,
+    digits: usize,
+    tutorial: Option<usize>,
+    saved_practice: Option<(Board, bool, String)>,
 }
 impl Default for App {
     fn default() -> Self {
@@ -49,13 +52,16 @@ impl Default for App {
             steps: vec![],
             cursor: 0,
             teaching: false,
+            animate: false,
             paused: false,
             ticks: 0,
             slow: false,
             pointer: None,
             compact: false,
             sound: true,
-            bank: 2,
+            digits: 3,
+            tutorial: None,
+            saved_practice: None,
         }
     }
 }
@@ -81,6 +87,9 @@ fn parse_op(s: &str) -> Op {
 }
 fn reset(a: &mut App) {
     a.pointer = None;
+    a.tutorial = None;
+    a.saved_practice = None;
+    a.animate = false;
     a.teaching = false;
     a.steps.clear();
     a.board = Board::default();
@@ -94,6 +103,7 @@ fn new_problem(a: &mut App) {
         a.problem.op,
         a.level,
         (js_sys::Math::random() * u32::MAX as f64) as u32 | 1,
+        a.digits,
     );
     reset(a);
 }
@@ -106,8 +116,15 @@ fn compact_layout() -> bool {
         })
         .is_some_and(|m| m.matches())
 }
+fn display_digits(a: &App) -> usize {
+    if a.tutorial.is_some() {
+        3
+    } else {
+        a.digits
+    }
+}
 fn is_large(a: &App) -> bool {
-    a.level == 2 || a.problem.a > 999 || a.problem.b > 999 || a.board.value() > 999
+    display_digits(a) > 3
 }
 fn measure_viewport() {
     let w = web_sys::window().unwrap();
@@ -128,17 +145,8 @@ fn viewport() -> (f64, f64) {
     SIZE.with(Cell::get)
 }
 fn visible_spec(a: &App) -> (usize, usize) {
-    if !is_large(a) {
-        (4, 3)
-    } else if viewport().0 >= 960. {
-        (0, 7)
-    } else {
-        match a.bank {
-            0 => (0, 2),
-            1 => (2, 2),
-            _ => (4, 3),
-        }
-    }
+    let count = display_digits(a);
+    (RODS - count, count)
 }
 fn visible_rods(a: &App) -> usize {
     visible_spec(a).1
@@ -243,7 +251,7 @@ fn board_svg(a: &App) -> String {
                 bead <= r.ones as usize
             };
             let y = bead_y(r, bead, compact);
-            let prev = if a.teaching && a.cursor > 0 {
+            let prev = if a.teaching && a.animate && a.cursor > 0 {
                 bead_y(a.steps[a.cursor - 1].board.0[offset + i], bead, compact)
             } else {
                 y
@@ -287,16 +295,22 @@ fn board_svg(a: &App) -> String {
                 y - 9
             );
             if focused {
+                let direction = if a.cursor > 0 {
+                    bead_y(a.steps[a.cursor - 1].board.0[offset + i], bead, compact) as i32
+                        - y as i32
+                } else {
+                    0
+                };
                 let hand_height = if short { 36 } else { 48 };
                 let hand_width = if short { 27 } else { 36 };
-                let hand_y = if dy < 0 {
+                let hand_y = if direction < 0 {
                     y.saturating_sub(hand_height + 4)
                 } else if short {
                     y.saturating_sub(4)
                 } else {
                     y + 4
                 };
-                let hand_transform = if dy < 0 {
+                let hand_transform = if direction < 0 {
                     if short {
                         "rotate(180 13.5 18)"
                     } else {
@@ -309,7 +323,7 @@ fn board_svg(a: &App) -> String {
                     r##"<g transform="translate({}, {})" pointer-events="none"><g class="finger moving" style="--dy:{dy}px"><image href="/finger.svg" width="{hand_width}" height="{hand_height}" transform="{hand_transform}"/><text x="40" y="29" fill="#6b4697" font-size="16" font-weight="bold">{}</text></g></g>"##,
                     x - 18,
                     hand_y,
-                    if dy < 0 { "↓" } else { "↑" }
+                    if direction < 0 { "↓" } else { "↑" }
                 );
             }
         }
@@ -341,7 +355,7 @@ fn render(a: &App) {
         return;
     }
     let large = is_large(a);
-    let digits_count = if large { 7 } else { 3 };
+    let digits_count = display_digits(a);
     let digits = format!("{:0width$}", a.board.value(), width = digits_count)
         .chars()
         .fold(String::new(), |mut out, c| {
@@ -369,18 +383,21 @@ fn render(a: &App) {
         )
         .unwrap();
     }
-    let mut banks = String::new();
-    for (i, label) in ["ひゃくまん", "まん・せん", "ひゃく〜いち"]
-        .iter()
-        .enumerate()
-    {
+    let mut digit_options = String::new();
+    for n in 3..=RODS {
         write!(
-            banks,
-            r#"<button data-action="bank-{i}" aria-pressed="{}">{label}</button>"#,
-            a.bank == i
+            digit_options,
+            r#"<option value="{n}" {}>{n}けた</option>"#,
+            if n == a.digits { "selected" } else { "" }
         )
         .unwrap();
     }
+    let mut courses = String::new();
+    for (i, (title, description)) in crate::tutorial::COURSES.iter().enumerate() {
+        write!(courses,r#"<button class="course-card" data-action="course-{i}"><b>{title}</b><small>{description}</small></button>"#).unwrap();
+    }
+    let cap = max_for_digits(a.digits);
+    let many = digits_count > 7;
     let equation = format!(
         r#"<div class="equation"><span>{}</span><span class="math-op">{}</span><span>{}</span><span class="equals">=</span><span class="answer-question">?</span></div>"#,
         a.problem.a,
@@ -389,14 +406,61 @@ fn render(a: &App) {
     );
     let lesson_text = a.steps.get(a.cursor).map(|s| s.text.as_str()).unwrap_or("");
     let primary = if a.teaching {
+        let title = a
+            .tutorial
+            .map(|i| crate::tutorial::COURSES[i].0)
+            .unwrap_or("おてほん");
+        let exit = if a.tutorial.is_some() {
+            r#"<button class="tutorial-exit" data-action="practice" aria-label="もとのれんしゅうへ">×</button>"#
+        } else {
+            ""
+        };
+        let back = if a.tutorial.is_some() {
+            format!(
+                r#"<button data-action="back" aria-label="ひとつ もどる" {}>←</button>"#,
+                if a.cursor == 0 { "disabled" } else { "" }
+            )
+        } else {
+            String::new()
+        };
+        let pause = if a.tutorial.is_some() {
+            if a.paused {
+                "▶"
+            } else {
+                "Ⅱ"
+            }
+        } else if a.paused {
+            "▶ つづける"
+        } else {
+            "Ⅱ とめる"
+        };
+        let practice_action = if a.tutorial.is_some() && a.cursor + 1 == a.steps.len() {
+            "try-course"
+        } else {
+            "practice"
+        };
+        let practice_label = if a.tutorial.is_some() {
+            if practice_action == "try-course" {
+                "このもんだいで れんしゅう"
+            } else {
+                "もとの れんしゅうへ"
+            }
+        } else {
+            "じぶんで やってみる"
+        };
         format!(
-            r#"<section class="lesson-panel"><div class="lesson-heading">☞ おてほん <span>{} / {}</span></div><p class="lesson-text" role="status">{lesson_text}</p><div class="lesson-controls"><button data-action="pause">{}</button><button data-action="step" {}>1て すすむ →</button></div><button class="practice-button" data-action="practice">じぶんで やってみる</button><label class="speed"><input id="slow" type="checkbox" {}>もっと ゆっくり</label></section>"#,
+            r#"<section class="lesson-panel"><div class="lesson-heading"><b>{title}</b><span>{} / {}</span>{exit}</div><p class="lesson-text" role="status">{lesson_text}</p><div class="lesson-controls {}">{back}<button data-action="pause" aria-label="{}">{pause}</button><button data-action="step" {}>1て すすむ →</button></div><button class="practice-button" data-action="{practice_action}">{practice_label}</button><label class="speed"><input id="slow" type="checkbox" {}>もっと ゆっくり</label></section>"#,
             a.cursor + 1,
             a.steps.len(),
-            if a.paused {
-                "▶ つづける"
+            if a.tutorial.is_some() {
+                "tutorial-controls"
             } else {
-                "Ⅱ とめる"
+                ""
+            },
+            if a.paused {
+                "つづける"
+            } else {
+                "とめる"
             },
             if a.cursor + 1 >= a.steps.len() {
                 "disabled"
@@ -417,15 +481,15 @@ fn render(a: &App) {
     let sound = a.sound;
     let html = format!(
         r##"
-<div class="app-shell"><section class="left-pane"><header><a class="brand" href="/" aria-label="そろばんのもり"><span class="brand-icon">☷</span>そろばんのもり</a><button class="sound-button" data-action="sound" aria-pressed="{sound}" aria-label="こうかおん {}">♪ {}</button></header><main data-large="{large}" data-teaching="{teaching}">{equation}<div class="board-head"><div class="number" aria-label="いまのかず {}">{digits}</div><button class="reset" data-action="clear" {} aria-label="ゼロに もどす">↻</button></div><div class="bank-tabs" {} aria-label="うつす くらい">{banks}</div>{primary}</main><div class="progress"><span>✦</span><b>{} もん</b><small>できた！</small></div></section><section class="board-region" aria-label="{}けたの そろばん"><div class="board-wrap">{}</div></section></div>
-<div id="editor" class="modal" hidden><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="edit-title"><div class="dialog-title"><h2 id="edit-title">もんだいを えらぼう</h2><button type="button" data-action="close" aria-label="とじる">×</button></div><label class="level-label">レベル<select id="level"><option value="0" {}>はじめの いっぽ</option><option value="1" {}>ちょっと ちょうせん</option><option value="2" {}>おおきなかず（7けた）</option></select></label><nav class="operations">{ops}</nav><form id="problem-form"><div class="editor-row"><label>はじめの かず<input id="a" type="number" min="0" max="9999999" value="{}" required></label><label>けいさん<select id="custom-op">{options}</select></label><label>つぎの かず<input id="b" type="number" min="0" max="9999999" value="{}" required></label></div><p id="edit-error" role="alert">0〜9,999,999 の せいすうで つくれるよ。</p><button class="check-button" type="submit">この もんだいで あそぶ →</button></form><p class="parent-note">うえのたまは5、したはひとつで1。はりに ついたたまを かぞえよう。大きな乗除算は位ごとのまとまりで説明します。</p></div></div>
+<div class="app-shell"><section class="left-pane"><header><a class="brand" href="/" aria-label="そろばんのもり"><span class="brand-icon">☷</span>そろばんのもり</a><button class="sound-button" data-action="sound" aria-pressed="{sound}" aria-label="こうかおん {}">♪ {}</button></header><main data-large="{large}" data-many="{many}" data-teaching="{teaching}">{equation}<div class="board-head"><div class="number" aria-label="いまのかず {}">{digits}</div><button class="reset" data-action="clear" {} aria-label="ゼロに もどす">↻</button></div>{primary}</main><div class="progress"><span>✦</span><b>{} もん</b><small>できた！</small></div></section><section class="board-region" aria-label="{}けたの そろばん"><div class="board-wrap">{}</div></section></div>
+<div id="editor" class="modal" hidden><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="edit-title"><div class="dialog-title"><h2 id="edit-title">もんだいを えらぼう</h2><button type="button" data-action="close" aria-label="とじる">×</button></div><div class="settings-row"><label class="level-label">レベル<select id="level"><option value="0" {}>はじめの いっぽ</option><option value="1" {}>ちょっと ちょうせん</option><option value="2" {}>けたいっぱい</option></select></label><label class="level-label digits-label">けた<select id="digits" aria-label="そろばんのけたすう">{digit_options}</select></label></div><nav class="operations">{ops}</nav><form id="problem-form"><div class="editor-row"><label>はじめの かず<input id="a" type="text" inputmode="numeric" pattern="[0-9]+" maxlength="23" autocomplete="off" value="{}" required></label><label>けいさん<select id="custom-op">{options}</select></label><label>つぎの かず<input id="b" type="text" inputmode="numeric" pattern="[0-9]+" maxlength="23" autocomplete="off" value="{}" required></label></div><p id="edit-error" role="alert">0〜{cap}。けたを ふやすと、たまは ちいさくなるよ。</p><button class="check-button" type="submit">この もんだいで あそぶ →</button></form><p class="parent-note">うえのたまは5、したはひとつで1。はりに ついたたまを かぞえよう。大きな乗除算は位ごとのまとまりで説明します。</p></div></div>
+<div id="learning" class="modal" hidden><div class="dialog learning-dialog" role="dialog" aria-modal="true" aria-labelledby="learning-title"><div class="dialog-title"><h2 id="learning-title">そろばんを まなぼう</h2><button data-action="learn-close" aria-label="とじる">×</button></div><button class="example-button" data-action="example">☞ いまの もんだいの おてほん</button><div class="course-grid">{courses}</div></div></div>
 <div class="portrait-note"><div class="rotate-icon" aria-hidden="true">▯ ↷ ▭</div><h1>よこに してね</h1><p>そろばんを おおきく つかうために、<br>スマートフォン・タブレットを<br>よこむきに して あそぼう。</p><button class="start-landscape" data-action="landscape">よこがめんで はじめる →</button><p id="orientation-help">うまく かわらない ときは、<br>がめんの かいてんロックを はずしてね。</p><span>♪ たまを うごかすと おとが なるよ</span></div>
 "##,
         if sound { "あり" } else { "なし" },
         if sound { "あり" } else { "なし" },
         a.board.value(),
         if a.teaching { "disabled" } else { "" },
-        if !large { "hidden" } else { "" },
         a.solved,
         count,
         board_svg(a),
@@ -491,8 +555,39 @@ fn action(name: &str) {
                 wasm_bindgen_futures::spawn_local(request_landscape());
                 return;
             }
-            n if n.starts_with("bank-") => {
-                a.bank = n[5..].parse().unwrap_or(2);
+            "learn-close" => {
+                document()
+                    .get_element_by_id("learning")
+                    .unwrap()
+                    .set_attribute("hidden", "")
+                    .unwrap();
+                if let Ok(Some(button)) = document().query_selector("[data-action=teach]") {
+                    focus(&button);
+                }
+                return;
+            }
+            n if n.starts_with("course-") => {
+                let Ok(course) = n[7..].parse::<usize>() else {
+                    return;
+                };
+                if course >= crate::tutorial::COURSES.len() {
+                    return;
+                }
+                a.saved_practice = Some((a.board.clone(), a.success, a.message.clone()));
+                a.tutorial = Some(course);
+                let steps = crate::tutorial::steps(course);
+                begin_demo(&mut a, steps, false);
+            }
+            "try-course" => {
+                if let Some(course) = a.tutorial {
+                    a.problem = crate::tutorial::exercise(course);
+                    a.level = 0;
+                    a.digits = 3;
+                    a.scored = false;
+                    reset(&mut a);
+                } else {
+                    return;
+                }
             }
             "sound" => {
                 a.sound = !a.sound;
@@ -524,21 +619,47 @@ fn action(name: &str) {
                 }
             }
             "teach" => {
-                a.steps = lesson(a.problem);
-                a.cursor = 0;
-                a.ticks = 0;
-                a.teaching = true;
-                a.paused = false;
-                a.board = a.steps[0].board.clone();
-                a.success = false;
-                a.message = "おてほんを みたら、じぶんで やってみよう。".into();
+                a.paused = true;
+                document()
+                    .get_element_by_id("learning")
+                    .unwrap()
+                    .remove_attribute("hidden")
+                    .unwrap();
+                if let Ok(Some(button)) = document().query_selector("[data-action=example]") {
+                    focus(&button);
+                }
+                return;
             }
-            "pause" => a.paused = !a.paused,
+            "example" => {
+                a.tutorial = None;
+                a.saved_practice = None;
+                let steps = lesson(a.problem);
+                begin_demo(&mut a, steps, true);
+            }
+            "back" if a.tutorial.is_some() && a.cursor > 0 => {
+                a.paused = true;
+                a.animate = false;
+                a.cursor -= 1;
+                a.board = a.steps[a.cursor].board.clone();
+                a.ticks = 0;
+            }
+            "pause" => {
+                a.paused = !a.paused;
+                a.animate = false;
+            }
             "step" => {
                 a.paused = true;
                 advance(&mut a);
             }
-            "practice" => reset(&mut a),
+            "practice" => {
+                let saved = a.saved_practice.take();
+                reset(&mut a);
+                if let Some((board, success, message)) = saved {
+                    a.board = board;
+                    a.success = success;
+                    a.message = message;
+                }
+            }
             "edit" => {
                 a.paused = true;
                 render(&a);
@@ -573,20 +694,24 @@ fn action(name: &str) {
         render(&a);
     });
 }
+fn begin_demo(a: &mut App, steps: Vec<Step>, autoplay: bool) {
+    a.steps = steps;
+    a.cursor = 0;
+    a.ticks = 0;
+    a.teaching = true;
+    a.animate = false;
+    a.paused = !autoplay;
+    a.pointer = None;
+    a.board = a.steps[0].board.clone();
+    a.success = false;
+    a.message = "おてほんを みたら、じぶんで やってみよう。".into();
+}
 fn advance(a: &mut App) {
     if a.cursor + 1 < a.steps.len() {
         let before = a.board.value();
+        a.animate = true;
         a.cursor += 1;
         a.board = a.steps[a.cursor].board.clone();
-        if let Some(rod) = a.steps[a.cursor].rod {
-            a.bank = if rod < 2 {
-                0
-            } else if rod < 4 {
-                1
-            } else {
-                2
-            };
-        }
         if a.board.value() != before {
             super::sound::play(a.sound, super::sound::Cue::Bead);
         }
@@ -792,6 +917,30 @@ pub fn start() -> Result<(), JsValue> {
             if viewport().0 <= viewport().1 {
                 a.paused = true;
             }
+            a.animate = false;
+            if a.teaching {
+                if let Ok(Some(button)) = document().query_selector("[data-action=pause]") {
+                    button.set_text_content(Some(if a.tutorial.is_some() {
+                        if a.paused {
+                            "▶"
+                        } else {
+                            "Ⅱ"
+                        }
+                    } else if a.paused {
+                        "▶ つづける"
+                    } else {
+                        "Ⅱ とめる"
+                    }));
+                    let _ = button.set_attribute(
+                        "aria-label",
+                        if a.paused {
+                            "つづける"
+                        } else {
+                            "とめる"
+                        },
+                    );
+                }
+            }
             if let Ok(Some(svg)) = document().query_selector(".soroban") {
                 svg.set_outer_html(&board_svg(&a));
             }
@@ -803,19 +952,29 @@ pub fn start() -> Result<(), JsValue> {
         .add_event_listener_with_callback("resize", resize.as_ref().unchecked_ref())?;
     resize.forget();
     let key = Closure::<dyn FnMut(web_sys::KeyboardEvent)>::new(|e: web_sys::KeyboardEvent| {
-        // Keep keyboard navigation inside the problem dialog until it closes.
-        if e.key() == "Tab"
-            && !document()
-                .get_element_by_id("editor")
-                .unwrap()
-                .has_attribute("hidden")
-        {
+        let editor_open = !document()
+            .get_element_by_id("editor")
+            .unwrap()
+            .has_attribute("hidden");
+        let learning_open = !document()
+            .get_element_by_id("learning")
+            .unwrap()
+            .has_attribute("hidden");
+        if e.key() == "Tab" && (editor_open || learning_open) {
             let first = document()
-                .query_selector("[data-action=close]")
+                .query_selector(if editor_open {
+                    "[data-action=close]"
+                } else {
+                    "[data-action=learn-close]"
+                })
                 .unwrap()
                 .unwrap();
             let last = document()
-                .query_selector("#problem-form button[type=submit]")
+                .query_selector(if editor_open {
+                    "#problem-form button[type=submit]"
+                } else {
+                    "[data-action=course-7]"
+                })
                 .unwrap()
                 .unwrap();
             if let Some(active) = document().active_element() {
@@ -830,7 +989,12 @@ pub fn start() -> Result<(), JsValue> {
             return;
         }
         if e.key() == "Escape" {
-            action("close");
+            action(if learning_open {
+                "learn-close"
+            } else {
+                "close"
+            });
+            return;
         }
         if e.key() == "Enter" || e.key() == " " {
             APP.with(|a| super::sound::unlock(a.borrow().sound));
@@ -867,8 +1031,13 @@ pub fn start() -> Result<(), JsValue> {
     });
     document().add_event_listener_with_callback("keydown", key.as_ref().unchecked_ref())?;
     key.forget();
-    let change = Closure::<dyn FnMut(web_sys::Event)>::new(|e: web_sys::Event| {
+    // Replacing a focused input can synchronously emit its change event.
+    // Ignore text-field changes before borrowing state and allow reentrant delivery.
+    let change = Closure::<dyn Fn(web_sys::Event)>::new(|e: web_sys::Event| {
         if let Some(el) = element(&e) {
+            if !matches!(el.id().as_str(), "level" | "digits" | "slow") {
+                return;
+            }
             APP.with(|a| {
                 let mut a = a.borrow_mut();
                 match el.id().as_str() {
@@ -881,6 +1050,69 @@ pub fn start() -> Result<(), JsValue> {
                             .unwrap_or(0);
                         new_problem(&mut a);
                         render(&a);
+                        document()
+                            .get_element_by_id("editor")
+                            .unwrap()
+                            .remove_attribute("hidden")
+                            .unwrap();
+                        focus(&document().get_element_by_id("level").unwrap());
+                    }
+                    "digits" => {
+                        let value = el
+                            .dyn_into::<HtmlSelectElement>()
+                            .unwrap()
+                            .value()
+                            .parse::<usize>()
+                            .unwrap_or(3);
+                        let draft_a = document()
+                            .get_element_by_id("a")
+                            .unwrap()
+                            .unchecked_into::<HtmlInputElement>()
+                            .value();
+                        let draft_b = document()
+                            .get_element_by_id("b")
+                            .unwrap()
+                            .unchecked_into::<HtmlInputElement>()
+                            .value();
+                        let draft_op = document()
+                            .get_element_by_id("custom-op")
+                            .unwrap()
+                            .unchecked_into::<HtmlSelectElement>()
+                            .value();
+                        a.digits = value.clamp(3, RODS);
+                        let cap = max_for_digits(a.digits);
+                        if a.problem.a > cap
+                            || a.problem.b > cap
+                            || a.problem.answer().is_none_or(|n| n > cap)
+                        {
+                            new_problem(&mut a);
+                        } else if a.board.value() > cap {
+                            a.board = Board::default();
+                            a.success = false;
+                            a.message = "けたを へらしたので、たまを0に もどしたよ。".into();
+                        }
+                        render(&a);
+                        document()
+                            .get_element_by_id("a")
+                            .unwrap()
+                            .unchecked_into::<HtmlInputElement>()
+                            .set_value(&draft_a);
+                        document()
+                            .get_element_by_id("b")
+                            .unwrap()
+                            .unchecked_into::<HtmlInputElement>()
+                            .set_value(&draft_b);
+                        document()
+                            .get_element_by_id("custom-op")
+                            .unwrap()
+                            .unchecked_into::<HtmlSelectElement>()
+                            .set_value(&draft_op);
+                        document()
+                            .get_element_by_id("editor")
+                            .unwrap()
+                            .remove_attribute("hidden")
+                            .unwrap();
+                        focus(&document().get_element_by_id("digits").unwrap());
                     }
                     "slow" => {
                         a.slow = el.dyn_into::<HtmlInputElement>().unwrap().checked();
@@ -902,7 +1134,7 @@ pub fn start() -> Result<(), JsValue> {
                 .dyn_into::<HtmlInputElement>()
                 .unwrap()
                 .value()
-                .parse::<u32>()
+                .parse::<u128>()
                 .ok()
         };
         let p = val("a").zip(val("b")).map(|(a, b)| Problem {
@@ -917,12 +1149,12 @@ pub fn start() -> Result<(), JsValue> {
                     .value(),
             ),
         });
-        if let Some(p) = p.filter(|p| p.answer().is_some()) {
+        let cap = APP.with(|a| max_for_digits(a.borrow().digits));
+        if let Some(p) =
+            p.filter(|p| p.a <= cap && p.b <= cap && p.answer().is_some_and(|n| n <= cap))
+        {
             APP.with(|a| {
                 let mut a = a.borrow_mut();
-                if p.a > 999 || p.b > 999 || p.answer().unwrap() > 999 {
-                    a.level = 2;
-                }
                 a.problem = p;
                 a.scored = false;
                 reset(&mut a);
@@ -932,9 +1164,9 @@ pub fn start() -> Result<(), JsValue> {
             document()
                 .get_element_by_id("edit-error")
                 .unwrap()
-                .set_text_content(Some(
-                    "こたえが 0〜9999999 の せいすうになる もんだいにしてね。0 では われないよ。",
-                ));
+                .set_text_content(Some(&format!(
+                "0〜{cap} の せいすうにしてね。おおきなかずは けたを ふやそう。0では われないよ。"
+            )));
         }
     });
     document().add_event_listener_with_callback("submit", submit.as_ref().unchecked_ref())?;

@@ -188,23 +188,6 @@ main[data-large="true"] .number span:nth-child(5) {
   min-width: 44px;
   min-height: 36px;
 }
-.bank-tabs {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 4px;
-  flex-shrink: 0;
-}
-.bank-tabs button {
-  font-size: 9px;
-  padding: 3px;
-  background: #eee9f0;
-  color: #7b6887;
-  min-height: 36px;
-}
-.bank-tabs button[aria-pressed="true"] {
-  background: var(--purple);
-  color: white;
-}
 .feedback {
   flex: 1;
   min-height: 24px;
@@ -569,20 +552,13 @@ input {
   .number span {
     padding: 0 10px;
   }
-  .bank-tabs {
-    display: none;
-  }
   .lesson-controls button,
   .practice-button {
     font-size: 14px;
     min-height: 48px;
   }
 }
-@media (min-width: 960px) {
-  .bank-tabs {
-    display: none;
-  }
-}
+
 @media (max-height: 600px) and (orientation: landscape) {
   .app-shell {
     grid-template-columns: 200px minmax(0, 1fr);
@@ -647,10 +623,6 @@ input {
     min-height: 22px;
     padding: 3px 5px;
     line-height: 1.5;
-  }
-  .bank-tabs button {
-    min-height: 32px;
-    font-size: 9px;
   }
   .lesson-panel {
     padding: 6px;
@@ -765,8 +737,7 @@ input {
   }
 }
 main[data-teaching="true"] > .equation,
-main[data-teaching="true"] > .board-head,
-main[data-teaching="true"] > .bank-tabs {
+main[data-teaching="true"] > .board-head {
   display: none;
 }
 .lesson-text {
@@ -836,10 +807,6 @@ main[data-teaching="true"] > .bank-tabs {
   .reset {
     min-height: 28px;
   }
-  .bank-tabs button {
-    min-height: 28px;
-    font-size: 8px;
-  }
   .feedback {
     font-size: 9px;
     min-height: 20px;
@@ -901,4 +868,229 @@ main[data-teaching="true"] > .bank-tabs {
 button:active:not(:disabled) {
   filter: brightness(0.92);
   transform: translateY(1px);
+}
+/* All selected rods share the same viewBox and scale to the available screen. */
+.settings-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: 12px;
+}
+.settings-row .level-label {
+  min-width: 0;
+  gap: 8px;
+}
+.settings-row select {
+  min-width: 0;
+  flex: 1;
+  width: 100%;
+}
+main[data-many="true"] .equation {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  grid-template-rows: repeat(3, auto);
+  row-gap: 0;
+  column-gap: 4px;
+  font-size: 12px;
+  line-height: 1.15;
+  min-height: 48px;
+  padding: 3px 6px;
+  text-align: right;
+}
+main[data-many="true"] .equation span {
+  white-space: nowrap;
+}
+main[data-many="true"] .equation > span:nth-child(1) {
+  grid-column: 2;
+  grid-row: 1;
+}
+main[data-many="true"] .equation .math-op {
+  grid-column: 1;
+  grid-row: 2;
+  font-size: 12px;
+}
+main[data-many="true"] .equation > span:nth-child(3) {
+  grid-column: 2;
+  grid-row: 2;
+}
+main[data-many="true"] .equation .equals {
+  grid-column: 1;
+  grid-row: 3;
+  font-size: 12px;
+}
+main[data-many="true"] .equation .answer-question {
+  grid-column: 2;
+  grid-row: 3;
+  justify-self: end;
+  padding: 0 3px;
+  font-size: 12px;
+}
+main[data-many="true"] .number {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0;
+  font-size: 10px;
+  line-height: 16px;
+}
+main[data-many="true"] .number span {
+  border: 0;
+  padding: 0;
+  background: none;
+  border-radius: 0;
+  margin: 0;
+  min-width: 6px;
+  text-align: center;
+}
+main[data-many="true"] .number span:nth-last-child(4n + 1) {
+  margin-right: 3px;
+}
+.lesson-text {
+  overflow-wrap: anywhere;
+}
+.lesson-heading {
+  gap: 5px;
+}
+.lesson-heading b {
+  font: inherit;
+  min-width: 0;
+}
+.tutorial-exit {
+  min-height: 26px;
+  min-width: 26px;
+  padding: 0;
+  background: none;
+  color: var(--purple);
+  font-size: 20px;
+  flex-shrink: 0;
+}
+.lesson-controls.tutorial-controls {
+  grid-template-columns: 32px 32px minmax(0, 1fr);
+}
+.learning-dialog .dialog-title {
+  position: static;
+}
+.learning-dialog .dialog-title h2 {
+  display: block;
+}
+.example-button {
+  width: 100%;
+  background: #eee4f7;
+  color: var(--purple);
+  padding: 8px;
+  margin: 10px 0;
+  font-size: 13px;
+}
+.course-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.course-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 72px;
+  background: white;
+  border: 1px solid #e4d7ec;
+  color: var(--purple);
+  padding: 8px 4px;
+}
+.course-card b {
+  font-size: 12px;
+}
+.course-card small {
+  font-size: 10px;
+  font-weight: 400;
+  color: #8b7597;
+  line-height: 1.5;
+}
+@media (max-height: 600px) and (orientation: landscape) {
+  .settings-row {
+    padding-right: 42px;
+    gap: 8px;
+  }
+  .settings-row .level-label {
+    margin: 0 0 6px;
+    gap: 5px;
+  }
+  .learning-dialog {
+    padding: 10px;
+  }
+  .learning-dialog .dialog-title h2 {
+    font-size: 16px;
+  }
+  .example-button {
+    margin: 6px 0;
+    min-height: 38px;
+    font-size: 12px;
+  }
+  .course-grid {
+    gap: 6px;
+  }
+  .course-card {
+    min-height: 52px;
+    padding: 4px 3px;
+    gap: 2px;
+  }
+  .course-card b {
+    font-size: 11px;
+  }
+  .course-card small {
+    font-size: 9px;
+  }
+  .learning-dialog .dialog-title button {
+    min-height: 38px;
+    min-width: 38px;
+  }
+  main[data-many="true"] .equation {
+    font-size: 11px;
+  }
+  main[data-many="true"] .equation .math-op,
+  main[data-many="true"] .equation .equals,
+  main[data-many="true"] .equation .answer-question {
+    font-size: 11px;
+  }
+}
+@media (max-height: 300px) and (orientation: landscape) {
+  .settings-row {
+    gap: 6px;
+  }
+  .settings-row .level-label {
+    font-size: 10px;
+  }
+  .settings-row select {
+    font-size: 14px;
+    padding: 4px;
+  }
+  .learning-dialog .dialog-title button {
+    min-height: 32px;
+    min-width: 32px;
+  }
+  .example-button {
+    min-height: 36px;
+    margin: 5px 0;
+  }
+  .course-card {
+    min-height: 50px;
+  }
+  .course-card b {
+    font-size: 10px;
+  }
+  .course-card small {
+    font-size: 9px;
+  }
+  .learning-dialog .dialog-title h2 {
+    font-size: 14px;
+  }
+  main[data-many="true"] .equation {
+    font-size: 10px;
+  }
+  main[data-many="true"] .equation .math-op,
+  main[data-many="true"] .equation .equals,
+  main[data-many="true"] .equation .answer-question {
+    font-size: 10px;
+  }
 }

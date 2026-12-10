@@ -1,0 +1,315 @@
+//! Small, deliberate examples: each bead move illustrates an arithmetic idea.
+use crate::{paginate_steps, Board, Op, Problem, Step, RODS};
+pub const COURSES: [(&str, &str); 8] = [
+    ("たまを よもう", "0・1・5・6 の あらわしかた"),
+    ("くらいを しろう", "ひとつ ひだりは 10ばい"),
+    ("たしざん", "たすと たまが ふえるよ"),
+    ("5の まとまり", "3 は 5 より 2 すくない"),
+    ("10の まとまり", "くりあがりを かんがえよう"),
+    ("ひきざん", "5や10を つかって ひこう"),
+    ("かけざん", "おなじ かずを なんかいも"),
+    ("わりざん", "おなじ かずずつ とろう"),
+];
+pub fn exercise(course: usize) -> Problem {
+    let (a, b, op) = match course {
+        0 => (5, 1, Op::Add),
+        1 => (9, 1, Op::Add),
+        2 => (2, 1, Op::Add),
+        3 => (4, 3, Op::Add),
+        4 => (8, 4, Op::Add),
+        5 => (12, 4, Op::Sub),
+        6 => (3, 2, Op::Mul),
+        _ => (6, 2, Op::Div),
+    };
+    Problem { a, b, op }
+}
+pub fn steps(course: usize) -> Vec<Step> {
+    if course >= COURSES.len() {
+        return vec![];
+    }
+    let one = RODS - 1;
+    let ten = RODS - 2;
+    let mut s = Vec::new();
+    let mut add = |value, rod, bead, text: &str| {
+        s.push(Step {
+            board: Board::from_value(value),
+            rod,
+            bead,
+            text: text.into(),
+        })
+    };
+    add(
+        0,
+        None,
+        0,
+        "まんなかの はりに ついた たまだけを かぞえるよ。はなれた たまは かぞえないよ。",
+    );
+    match course {
+        0 => {
+            add(
+                1,
+                Some(one),
+                1,
+                "したの たまは ひとつで1。おやゆびで はりへ あげると、1だよ。",
+            );
+            add(
+                0,
+                Some(one),
+                1,
+                "したへ もどすと、0。たまが あっても、はりから はなれると0だよ。",
+            );
+            add(
+                5,
+                Some(one),
+                0,
+                "うえの たまは ひとつで5。ひとさしゆびで はりへ さげよう。",
+            );
+            add(
+                6,
+                Some(one),
+                1,
+                "5と1を あわせると6。うえの5と したの1を かぞえるんだよ。",
+            );
+            add(
+                9,
+                Some(one),
+                4,
+                "5と4で9。この くらいで あらわせるのは0から9まで。",
+            );
+            add(
+                6,
+                Some(one),
+                2,
+                "できた！ 5と1の6に もどしたよ。つぎは5+1を じぶんで やってみよう。",
+            );
+        }
+        1 => {
+            add(5, Some(one), 0, "いちの くらいに、まず5を おくよ。");
+            add(9, Some(one), 4, "5と4で9。あと1を たしたら、10になるね。");
+            add(
+                4,
+                Some(one),
+                0,
+                "10こは ひとつ ひだりへ こうかんするよ。いちの たまを もどそう。",
+            );
+            add(
+                0,
+                Some(one),
+                1,
+                "したの たまも もどすよ。まだ こうかんの とちゅうだよ。",
+            );
+            add(
+                10,
+                Some(ten),
+                1,
+                "じゅうの くらいに1を おくと10。ひとつ ひだりは10ばいになるよ。",
+            );
+            add(
+                12,
+                Some(one),
+                2,
+                "10と2で12。くらいを わけると、10より おおきな かずも あらわせるよ。",
+            );
+            add(
+                10,
+                Some(one),
+                1,
+                "できた！ 9+1=10を、じぶんでも やってみよう。",
+            );
+        }
+        2 => {
+            add(
+                2,
+                Some(one),
+                2,
+                "2+1を かんがえよう。さいしょに2を おくよ。",
+            );
+            add(
+                3,
+                Some(one),
+                3,
+                "たすことは、かずを ふやすこと。もう1この たまを はりへ あげよう。",
+            );
+            add(3, None, 0, "できた！ はりに ついた たまは3こ。2+1=3だね。");
+        }
+        3 => {
+            add(
+                4,
+                Some(one),
+                4,
+                "4+3を かんがえよう。4を おくと、したの たまが たりないね。",
+            );
+            add(
+                4,
+                None,
+                0,
+                "3は5より2すくない。5を たしてから2を ひけば、3を たしたことになるよ。",
+            );
+            add(
+                9,
+                Some(one),
+                0,
+                "まず、うえの5を たすよ。いまは4+5=9。まだ とちゅうだよ。",
+            );
+            add(
+                7,
+                Some(one),
+                3,
+                "つぎに、したの2こを もどすよ。5を たして2を ひいたから、3ふえたね。",
+            );
+            add(
+                7,
+                None,
+                0,
+                "できた！ 4+3=7。5の まとまりを つかうと、たまが たりなくても たせるよ。",
+            );
+        }
+        4 => {
+            add(5, Some(one), 0, "8+4を かんがえよう。まず5を おくよ。");
+            add(
+                8,
+                Some(one),
+                3,
+                "5と3で8。いちの くらいに4を たすには、10の まとまりを つかうよ。",
+            );
+            add(8, None, 0, "4は10より6すくない。6を ひいて、10を たそう。");
+            add(3, Some(one), 0, "6を ひくために、まず5を もどすよ。8-5=3。");
+            add(2, Some(one), 3, "もう1こ もどすと2。これで6を ひけたよ。");
+            add(
+                12,
+                Some(ten),
+                1,
+                "じゅうの くらいに1を たすと12。ひだりの1は10だよ。",
+            );
+            add(
+                12,
+                None,
+                0,
+                "できた！ 8+4=12。6を ひいて10を たすと、4ふえるんだね。",
+            );
+        }
+        5 => {
+            add(
+                5,
+                Some(one),
+                0,
+                "ひくことは、かずを へらすこと。まず7-3を かんがえるよ。",
+            );
+            add(
+                7,
+                Some(one),
+                2,
+                "5と2で7。したに3この たまが ないときは、5を つかおう。",
+            );
+            add(2, Some(one), 0, "3は5より2すくない。まず5を ひくよ。");
+            add(
+                4,
+                Some(one),
+                4,
+                "2を もどすと4。5を ひいて2を たすと、3へったね。",
+            );
+            add(0, Some(one), 1, "つぎは12-4。いったん0に もどそう。");
+            add(10, Some(ten), 1, "じゅうの くらいに1を おくよ。");
+            add(
+                12,
+                Some(one),
+                2,
+                "いちの くらいに2を おくと12。4は10より6すくないね。",
+            );
+            add(
+                2,
+                Some(ten),
+                1,
+                "まず10を ひくよ。いまは2。あとで6を もどそう。",
+            );
+            add(7, Some(one), 0, "6を もどすために、まず5を たすよ。");
+            add(
+                8,
+                Some(one),
+                3,
+                "もう1を たして8。できた！ 10を ひいて6を もどすと、4へるよ。",
+            );
+        }
+        6 => {
+            add(
+                3,
+                Some(one),
+                3,
+                "3×2は、3を2かい たすこと。まず1かいめの3を おくよ。",
+            );
+            add(
+                3,
+                None,
+                0,
+                "もういちど3を たそう。3は5より2すくないから、5を たして2を ひくよ。",
+            );
+            add(
+                8,
+                Some(one),
+                0,
+                "まず5を たすよ。まだ 2かいめの とちゅうだよ。",
+            );
+            add(6, Some(one), 2, "2を ひくと6。これで3を2かい たせたね。");
+            add(
+                6,
+                None,
+                0,
+                "できた！ 3×2=6。かけざんは、おなじ かずを まとめて たすことだよ。",
+            );
+        }
+        _ => {
+            add(5, Some(one), 0, "6÷2を かんがえよう。まず5を おくよ。");
+            add(
+                6,
+                Some(one),
+                1,
+                "6を おけたね。2ずつ とると、なんかい とれるかな？",
+            );
+            add(
+                1,
+                Some(one),
+                0,
+                "2を ひくために、まず5を もどすよ。あとで3を たすんだ。",
+            );
+            add(4, Some(one), 4, "3を もどすと4。これで2を1かい とれたよ。");
+            add(2, Some(one), 3, "もう2を ひくよ。2かいめ。のこりは2。");
+            add(0, Some(one), 1, "もう2を ひくと0。これで3かい とれたね。");
+            add(
+                3,
+                Some(one),
+                3,
+                "こたえの3を おこう。できた！ 6÷2=3。わりざんは、おなじ かずずつ わけることだよ。",
+            );
+        }
+    }
+    paginate_steps(s)
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn every_course_has_a_complete_example() {
+        for c in 0..COURSES.len() {
+            let steps = steps(c);
+            assert_eq!(steps[0].board.value(), 0);
+            assert_eq!(
+                steps.last().unwrap().board.value(),
+                exercise(c).answer().unwrap()
+            );
+            for s in &steps {
+                assert!(s.text.chars().count() <= 48);
+                assert!(s.rod.is_none_or(|r| r < RODS));
+            }
+            for pair in steps.windows(2) {
+                let changes: usize = pair[0]
+                    .board
+                    .0
+                    .iter()
+                    .zip(pair[1].board.0.iter())
+                    .map(|(a, b)| usize::from(a.five != b.five) + usize::from(a.ones != b.ones))
+                    .sum();
+                assert!(changes <= 1, "one finger move at a time");
+            }
+        }
+    }
+}

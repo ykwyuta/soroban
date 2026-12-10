@@ -54,7 +54,7 @@ pub(super) fn refresh(a: &App) {
         }
     }
     let number = required(".number");
-    let digits = (1..=if is_large(a) { 7 } else { 3 })
+    let digits = (1..=display_digits(a))
         .map(|i| {
             number
                 .query_selector(&format!("span:nth-child({i})"))
@@ -203,6 +203,10 @@ pub(super) fn fast_render(a: &App) -> bool {
                 .get_element_by_id("editor")
                 .unwrap()
                 .has_attribute("hidden")
+            || !document()
+                .get_element_by_id("learning")
+                .unwrap()
+                .has_attribute("hidden")
         {
             return false;
         }
@@ -217,8 +221,10 @@ pub(super) fn fast_render(a: &App) -> bool {
             }
             v.input_a.set_value(&a.problem.a.to_string());
             v.input_b.set_value(&a.problem.b.to_string());
-            v.edit_error
-                .set_text_content(Some("0〜9,999,999 の せいすうで つくれるよ。"));
+            v.edit_error.set_text_content(Some(&format!(
+                "0〜{}。けたを ふやすと、たまは ちいさくなるよ。",
+                max_for_digits(a.digits)
+            )));
             v.problem = a.problem;
         }
         if v.sound_on != a.sound {

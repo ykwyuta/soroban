@@ -28,12 +28,12 @@ impl Op {
 }
 #[derive(Clone, Copy, Debug)]
 pub struct Problem {
-    pub a: u32,
-    pub b: u32,
+    pub a: u128,
+    pub b: u128,
     pub op: Op,
 }
 impl Problem {
-    pub fn answer(self) -> Option<u32> {
+    pub fn answer(self) -> Option<u128> {
         if self.a > MAX_VALUE || self.b > MAX_VALUE {
             return None;
         }
@@ -57,29 +57,57 @@ pub struct Rod {
     pub ones: u8,
 }
 impl Rod {
-    fn digit(self) -> u32 {
-        (if self.five { 5 } else { 0 }) + self.ones as u32
+    fn digit(self) -> u128 {
+        (if self.five { 5 } else { 0 }) + self.ones as u128
     }
 }
-pub const RODS: usize = 7;
-pub const MAX_VALUE: u32 = 9_999_999;
-pub const POWERS: [u32; RODS] = [1_000_000, 100_000, 10_000, 1_000, 100, 10, 1];
+pub const RODS: usize = 23;
+pub const MAX_VALUE: u128 = 10u128.pow(RODS as u32) - 1;
+const fn powers() -> [u128; RODS] {
+    let mut p = [1; RODS];
+    let mut i = RODS - 1;
+    while i > 0 {
+        p[i - 1] = p[i] * 10;
+        i -= 1;
+    }
+    p
+}
+pub const POWERS: [u128; RODS] = powers();
 pub const PLACES: [&str; RODS] = [
+    "ひゃくがい",
+    "じゅうがい",
+    "がい",
+    "せんけい",
+    "ひゃくけい",
+    "じゅうけい",
+    "けい",
+    "せんちょう",
+    "ひゃくちょう",
+    "じゅうちょう",
+    "ちょう",
+    "せんおく",
+    "ひゃくおく",
+    "じゅうおく",
+    "おく",
+    "せんまん",
     "ひゃくまん",
     "じゅうまん",
-    "いちまん",
+    "まん",
     "せん",
     "ひゃく",
     "じゅう",
     "いち",
 ];
+pub fn max_for_digits(digits: usize) -> u128 {
+    10u128.pow(digits.clamp(1, RODS) as u32) - 1
+}
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Board(pub [Rod; RODS]);
 impl Board {
-    pub fn value(&self) -> u32 {
+    pub fn value(&self) -> u128 {
         self.0.iter().fold(0, |n, r| n * 10 + r.digit())
     }
-    pub fn from_value(n: u32) -> Self {
+    pub fn from_value(n: u128) -> Self {
         let mut b = Self::default();
         for (i, p) in POWERS.iter().enumerate() {
             let d = n / p % 10;
@@ -113,7 +141,7 @@ pub struct Step {
     pub bead: usize,
     pub text: String,
 }
-fn set_steps(steps: &mut Vec<Step>, board: &mut Board, value: u32, context: &str) {
+fn set_steps(steps: &mut Vec<Step>, board: &mut Board, value: u128, context: &str) {
     steps.push(Step {
         board: board.clone(),
         rod: None,
@@ -307,20 +335,25 @@ pub fn lesson(p: Problem) -> Vec<Step> {
             p.answer().unwrap()
         ),
     });
-    // Keep every instruction readable in the fixed landscape pane without scrolling.
+    paginate_steps(steps)
+}
+pub(crate) fn paginate_steps(steps: Vec<Step>) -> Vec<Step> {
     let mut paged = Vec::new();
     for step in steps {
         let mut page = String::new();
-        for sentence in step.text.split_inclusive('。') {
-            if !page.is_empty() && page.chars().count() + sentence.chars().count() > 64 {
-                paged.push(Step {
-                    board: step.board.clone(),
-                    rod: step.rod,
-                    bead: step.bead,
-                    text: std::mem::take(&mut page),
-                });
+        for token in step.text.split_inclusive(['。', ' ']) {
+            let chars: Vec<char> = token.chars().collect();
+            for chunk in chars.chunks(48) {
+                if !page.is_empty() && page.chars().count() + chunk.len() > 48 {
+                    paged.push(Step {
+                        board: step.board.clone(),
+                        rod: step.rod,
+                        bead: step.bead,
+                        text: std::mem::take(&mut page),
+                    });
+                }
+                page.extend(chunk);
             }
-            page.push_str(sentence);
         }
         if !page.is_empty() {
             paged.push(Step {
@@ -333,43 +366,45 @@ pub fn lesson(p: Problem) -> Vec<Step> {
     }
     paged
 }
-pub fn generate(op: Op, level: u16, mut seed: u32) -> Problem {
-    let mut rand = |max: u32| {
-        seed ^= seed << 13;
-        seed ^= seed >> 17;
-        seed ^= seed << 5;
-        seed % max
+pub fn generate(op: Op, level: u16, mut seed: u32, digits: usize) -> Problem {
+    let mut rand = |max: u128| {
+        let mut bits = 0u128;
+        for _ in 0..4 {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            bits = (bits << 32) | seed as u128;
+        }
+        bits % max
     };
     if level == 2 {
+        let cap = max_for_digits(digits);
         return match op {
             Op::Add => {
-                let a = rand(MAX_VALUE / 2) + 1000;
+                let a = rand(cap);
                 Problem {
                     a,
-                    b: rand(MAX_VALUE - a + 1),
+                    b: rand(cap - a + 1),
                     op,
                 }
             }
             Op::Sub => {
-                let a = rand(MAX_VALUE - 1000) + 1000;
+                let a = rand(cap + 1);
                 Problem {
                     a,
                     b: rand(a + 1),
                     op,
                 }
             }
-            Op::Mul => Problem {
-                a: rand(9000) + 1000,
-                b: rand(999) + 1,
-                op,
-            },
+            Op::Mul => {
+                let a = rand(max_for_digits(digits / 2)) + 1;
+                let b = rand((cap / a).min(max_for_digits(digits - digits / 2))) + 1;
+                Problem { a, b, op }
+            }
             Op::Div => {
-                let b = rand(999) + 1;
-                Problem {
-                    a: (rand(9000) + 1000) * b,
-                    b,
-                    op,
-                }
+                let b = rand(max_for_digits(digits / 2)) + 1;
+                let q = rand((cap / b).min(max_for_digits(digits - digits / 2))) + 1;
+                Problem { a: b * q, b, op }
             }
         };
     }
@@ -411,6 +446,7 @@ pub fn generate(op: Op, level: u16, mut seed: u32) -> Problem {
 mod app;
 #[cfg(target_arch = "wasm32")]
 mod sound;
+pub mod tutorial;
 
 #[cfg(test)]
 mod tests {
@@ -424,11 +460,11 @@ mod tests {
     #[test]
     fn beads_move_in_groups() {
         let mut b = Board::default();
-        b.touch(6, 4);
+        b.touch(RODS - 1, 4);
         assert_eq!(b.value(), 4);
-        b.touch(6, 2);
+        b.touch(RODS - 1, 2);
         assert_eq!(b.value(), 1);
-        b.touch(6, 0);
+        b.touch(RODS - 1, 0);
         assert_eq!(b.value(), 6);
     }
     #[test]
@@ -463,7 +499,7 @@ mod tests {
         for op in [Op::Add, Op::Sub, Op::Mul, Op::Div] {
             for level in 0..=2 {
                 for seed in 1..=500 {
-                    let p = generate(op, level, seed);
+                    let p = generate(op, level, seed, 7);
                     assert_eq!(lesson(p).last().unwrap().board.value(), p.answer().unwrap());
                 }
             }
@@ -486,6 +522,47 @@ mod tests {
             assert_eq!(steps.last().unwrap().board.value(), p.answer().unwrap());
             assert!(steps.len() < 150, "large lessons must remain practical");
         }
+        assert!(Problem {
+            a: MAX_VALUE,
+            b: MAX_VALUE,
+            op: Op::Mul
+        }
+        .answer()
+        .is_none());
+    }
+    #[test]
+    fn configurable_digits_are_exact() {
+        for digits in 3..=RODS {
+            let cap = max_for_digits(digits);
+            assert_eq!(Board::from_value(cap).value(), cap);
+            for op in [Op::Add, Op::Sub, Op::Mul, Op::Div] {
+                for seed in 1..=20 {
+                    let p = generate(op, 2, seed, digits);
+                    assert!(p.a <= cap && p.b <= cap);
+                    assert!(p.answer().unwrap() <= cap);
+                }
+            }
+        }
+        let p = Problem {
+            a: MAX_VALUE - 1,
+            b: 1,
+            op: Op::Add,
+        };
+        assert_eq!(p.answer(), Some(MAX_VALUE));
+        assert_eq!(lesson(p).last().unwrap().board.value(), MAX_VALUE);
+        let p = Problem {
+            a: 10u128.pow(22),
+            b: 1,
+            op: Op::Sub,
+        };
+        assert_eq!(lesson(p).last().unwrap().board.value(), p.a - 1);
+        assert!(Problem {
+            a: MAX_VALUE,
+            b: 1,
+            op: Op::Add
+        }
+        .answer()
+        .is_none());
         assert!(Problem {
             a: MAX_VALUE,
             b: MAX_VALUE,

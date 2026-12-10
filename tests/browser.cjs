@@ -131,7 +131,7 @@ const server = spawn(
           }
         }
       };
-      const targets = async () => {
+      const targets = async (minimum = 44) => {
         for (const box of await page.locator(".bead-hit").evaluateAll((es) =>
           es.map((e) => {
             const r = e.getBoundingClientRect();
@@ -146,8 +146,8 @@ const server = spawn(
           }),
         ))
           assert.ok(
-            box.w >= 44 &&
-              box.h >= 44 &&
+            box.w >= minimum &&
+              box.h >= minimum &&
               box.x >= 0 &&
               box.y >= 0 &&
               box.r <= width &&
@@ -275,12 +275,13 @@ const server = spawn(
       assert.equal(await value(), 1);
       await act("edit");
       await fits();
+      await page.locator("#digits").selectOption("7");
       await page.locator("#level").selectOption("2");
+      await act("close");
       assert.equal(await page.locator(".number span").count(), 7);
       await fits();
-      await targets();
-      const full = width >= 960;
-      assert.equal(await page.locator(".bead").count(), full ? 35 : 15);
+      await targets(1);
+      assert.equal(await page.locator(".bead").count(), 35);
       const setProblem = async (a, b, op) => {
         await act("edit");
         await page.locator("#a").fill(String(a));
@@ -298,28 +299,23 @@ const server = spawn(
       );
       await setProblem(1234560, 7, "0");
       const digits = [1, 2, 3, 4, 5, 6, 7];
-      for (const bank of full ? [0] : [0, 1, 2]) {
-        if (!full) await act("bank-" + bank);
-        const offset = full ? 0 : [0, 2, 4][bank],
-          count = full ? 7 : bank === 2 ? 3 : 2;
-        await targets();
-        for (let rod = 0; rod < count; rod++) {
-          const d = digits[offset + rod];
-          if (d >= 5)
-            await page
-              .locator(`[data-rod="${rod}"][data-bead="0"] .bead-hit`)
-              .tap();
-          if (d % 5)
-            await page
-              .locator(`[data-rod="${rod}"][data-bead="${d % 5}"] .bead-hit`)
-              .tap();
-        }
+      await targets(1);
+      for (let rod = 0; rod < 7; rod++) {
+        const d = digits[rod];
+        if (d >= 5)
+          await page
+            .locator(`[data-rod="${rod}"][data-bead="0"] .bead-hit`)
+            .tap();
+        if (d % 5)
+          await page
+            .locator(`[data-rod="${rod}"][data-bead="${d % 5}"] .bead-hit`)
+            .tap();
       }
       assert.equal(await value(), 1234567);
       await act("check");
       assert.match(await page.locator(".feedback").innerText(), /せいかい/);
       await fits();
-      // All four large lessons fit on one screen; phones automatically switch digit banks.
+      // All four large lessons fit on one screen; all selected rods stay visible.
       if ([568, 1024].includes(width))
         for (const [a, b, op, answer] of [
           [9999998, 1, "0", 9999999],
@@ -329,6 +325,7 @@ const server = spawn(
         ]) {
           await setProblem(a, b, op);
           await act("teach");
+          await act("example");
           await act("pause");
           let steps = 0;
           await fits();
@@ -336,7 +333,7 @@ const server = spawn(
             await act("step");
             assert.ok(++steps < 150);
             await fits();
-            await targets();
+            await targets(1);
           }
           assert.equal(await value(), answer);
           assert.match(
@@ -389,15 +386,19 @@ const server = spawn(
       await act("close");
       await act("edit");
       await page.locator("#level").selectOption("0");
+      await page.locator("#digits").selectOption("3");
+      await act("close");
       assert.equal(await page.locator(".bead").count(), 15);
       assert.equal(await value(), 0);
       await fits();
       assert.deepEqual(errors, []);
       await context.close();
       console.log(
-        `Passed ${width}×${height}: one screen, touch edges, 7 digits/banks, lessons, sound/mute, rotation.`,
+        `Passed ${width}×${height}: one screen, touch edges, 7 scaled digits, lessons, sound/mute, rotation.`,
       );
     }
+    if (!process.env.SOROBAN_TEST_WIDTH)
+      await require("./configuration.cjs")(browser);
   } finally {
     if (browser) await browser.close();
     server.kill();
