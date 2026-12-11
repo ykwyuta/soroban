@@ -86,6 +86,21 @@ module.exports = async function configuration(browser) {
       await act("close");
       assert.equal(await page.locator(".bead").count(), digits * 5);
       assert.equal(await page.locator(".number span").count(), digits);
+      // Wide boards show the problem on one line above the soroban.
+      const eq = page.locator(
+        digits > 3 ? ".board-region > .equation" : ".left-pane .equation",
+      );
+      assert.equal(await eq.count(), 1);
+      if (digits > 3) {
+        const [e, svg] = await Promise.all([
+          eq.boundingBox(),
+          page.locator(".soroban").boundingBox(),
+        ]);
+        assert.ok(
+          e.y + e.height <= svg.y + 1,
+          `${width}: equation overlaps soroban`,
+        );
+      }
       for (const r of await page.locator(".bead-hit").evaluateAll((es) =>
         es.map((e) => {
           const b = e.getBoundingClientRect();
