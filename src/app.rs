@@ -409,12 +409,6 @@ fn render(a: &App) {
         a.problem.op.symbol(),
         a.problem.b
     );
-    // Wide boards leave the narrow left pane too little room, so the problem moves above the soroban.
-    let (left_equation, board_equation) = if is_large(a) {
-        ("", equation.as_str())
-    } else {
-        (equation.as_str(), "")
-    };
     let lesson_text = a.steps.get(a.cursor).map(|s| s.text.as_str()).unwrap_or("");
     let primary = if a.teaching {
         let title = a
@@ -489,21 +483,22 @@ fn render(a: &App) {
     };
     let count = visible_rods(a);
     let teaching = a.teaching;
+    let tutorial = a.tutorial.is_some();
     let sound = a.sound;
     let html = format!(
         r##"
-<div class="app-shell"><section class="left-pane"><header><a class="brand" href="/" aria-label="そろばんのもり"><span class="brand-icon">☷</span>そろばんのもり</a><button class="sound-button" data-action="sound" aria-pressed="{sound}" aria-label="こうかおん {}">♪ {}</button></header><main data-large="{large}" data-many="{many}" data-teaching="{teaching}">{left_equation}<div class="board-head"><div class="number" aria-label="いまのかず {}">{digits}</div><button class="reset" data-action="clear" {} aria-label="ゼロに もどす">↻</button></div>{primary}</main><div class="progress"><span>✦</span><b>{} もん</b><small>できた！</small></div></section><section class="board-region" data-teaching="{teaching}" aria-label="{}けたの そろばん">{board_equation}<div class="board-wrap">{}</div></section></div>
+<div class="app-shell" data-tutorial="{tutorial}"><header class="top-bar"><a class="brand" href="/" aria-label="そろばんのもり"><span class="brand-icon">☷</span><span class="brand-name">そろばんのもり</span></a><div class="equation-slot">{equation}</div><div class="progress"><span>✦</span><b>{} もん</b><small>できた！</small></div><button class="sound-button" data-action="sound" aria-pressed="{sound}" aria-label="こうかおん {}">♪ {}</button></header><section class="board-region" aria-label="{}けたの そろばん"><div class="board-wrap">{}</div></section><main class="control-bar" data-large="{large}" data-many="{many}" data-teaching="{teaching}"><div class="board-head"><div class="number" aria-label="いまのかず {}">{digits}</div><button class="reset" data-action="clear" {} aria-label="ゼロに もどす">↻</button></div>{primary}</main></div>
 <div id="editor" class="modal" hidden><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="edit-title"><div class="dialog-title"><h2 id="edit-title">もんだいを えらぼう</h2><button type="button" data-action="close" aria-label="とじる">×</button></div><div class="settings-row"><label class="level-label">レベル<select id="level"><option value="0" {}>はじめの いっぽ</option><option value="1" {}>ちょっと ちょうせん</option><option value="2" {}>けたいっぱい</option></select></label><label class="level-label digits-label">けた<select id="digits" aria-label="そろばんのけたすう">{digit_options}</select></label></div><nav class="operations">{ops}</nav><form id="problem-form"><div class="editor-row"><label>はじめの かず<input id="a" type="text" inputmode="numeric" pattern="[0-9]+" maxlength="23" autocomplete="off" value="{}" required></label><label>けいさん<select id="custom-op">{options}</select></label><label>つぎの かず<input id="b" type="text" inputmode="numeric" pattern="[0-9]+" maxlength="23" autocomplete="off" value="{}" required></label></div><p id="edit-error" role="alert">0〜{cap}。けたを ふやすと、たまは ちいさくなるよ。</p><button class="check-button" type="submit">この もんだいで あそぶ →</button></form><p class="parent-note">うえのたまは5、したはひとつで1。はりに ついたたまを かぞえよう。大きな乗除算は位ごとのまとまりで説明します。</p></div></div>
 <div id="learning" class="modal" hidden><div class="dialog learning-dialog" role="dialog" aria-modal="true" aria-labelledby="learning-title"><div class="dialog-title"><h2 id="learning-title">そろばんを まなぼう</h2><button data-action="learn-close" aria-label="とじる">×</button></div><button class="example-button" data-action="example">☞ いまの もんだいの おてほん</button><div class="course-grid">{courses}</div></div></div>
 <div class="portrait-note"><div class="rotate-icon" aria-hidden="true">▯ ↷ ▭</div><h1>よこに してね</h1><p>そろばんを おおきく つかうために、<br>スマートフォン・タブレットを<br>よこむきに して あそぼう。</p><button class="start-landscape" data-action="landscape">よこがめんで はじめる →</button><p id="orientation-help">うまく かわらない ときは、<br>がめんの かいてんロックを はずしてね。</p><span>♪ たまを うごかすと おとが なるよ</span></div>
 "##,
-        if sound { "あり" } else { "なし" },
-        if sound { "あり" } else { "なし" },
-        a.board.value(),
-        if a.teaching { "disabled" } else { "" },
         a.solved,
+        if sound { "あり" } else { "なし" },
+        if sound { "あり" } else { "なし" },
         count,
         board_svg(a),
+        a.board.value(),
+        if a.teaching { "disabled" } else { "" },
         if a.level == 0 { "selected" } else { "" },
         if a.level == 1 { "selected" } else { "" },
         if a.level == 2 { "selected" } else { "" },
