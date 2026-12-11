@@ -102,8 +102,8 @@ const server = spawn(
           `${width}: document overflow`,
         );
         for (const sel of [
-          ".left-pane",
-          ".left-pane main",
+          ".top-bar",
+          ".control-bar",
           ".actions",
           ".feedback",
           ".lesson-panel",
@@ -131,7 +131,12 @@ const server = spawn(
           }
         }
       };
-      const targets = async (minimum = 44) => {
+      // Phones in landscape share their height with the top and control bars,
+      // so beads there are wide but shorter; tablets keep 44px both ways.
+      const targets = async (
+        minimum = 44,
+        minimumHeight = height >= 600 ? 44 : 24,
+      ) => {
         for (const box of await page.locator(".bead-hit").evaluateAll((es) =>
           es.map((e) => {
             const r = e.getBoundingClientRect();
@@ -147,7 +152,7 @@ const server = spawn(
         ))
           assert.ok(
             box.w >= minimum &&
-              box.h >= minimum &&
+              box.h >= Math.min(minimum, minimumHeight) &&
               box.x >= 0 &&
               box.y >= 0 &&
               box.r <= width &&

@@ -44,8 +44,8 @@ module.exports = async function configuration(browser) {
         ),
       );
       for (const selector of [
-        ".left-pane",
-        ".left-pane main",
+        ".top-bar",
+        ".control-bar",
         ".feedback",
         ".lesson-panel",
         ".lesson-text",
@@ -86,6 +86,16 @@ module.exports = async function configuration(browser) {
       await act("close");
       assert.equal(await page.locator(".bead").count(), digits * 5);
       assert.equal(await page.locator(".number span").count(), digits);
+      // The problem always sits above the soroban, in the single centered column.
+      const [eq, svg] = await Promise.all([
+        page.locator(".top-bar .equation").boundingBox(),
+        page.locator(".soroban").boundingBox(),
+      ]);
+      assert.ok(
+        eq.y + eq.height <= svg.y + 1,
+        `${width}: equation overlaps soroban`,
+      );
+      assert.equal(await page.locator(".left-pane").count(), 0);
       for (const r of await page.locator(".bead-hit").evaluateAll((es) =>
         es.map((e) => {
           const b = e.getBoundingClientRect();

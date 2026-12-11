@@ -219,6 +219,10 @@ pub(super) fn fast_render(a: &App) -> bool {
             ]) {
                 node.set_text_content(Some(&text));
             }
+            if let Some(parent) = v.equation[0].parent_element() {
+                let _ =
+                    parent.set_attribute("style", &format!("--len:{}", equation_len(&a.problem)));
+            }
             v.input_a.set_value(&a.problem.a.to_string());
             v.input_b.set_value(&a.problem.b.to_string());
             v.edit_error.set_text_content(Some(&format!(
