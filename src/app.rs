@@ -123,6 +123,9 @@ fn equation_len(p: &Problem) -> usize {
 fn display_digits(a: &App) -> usize {
     if a.tutorial.is_some() {
         3
+    } else if a.teaching {
+        // Soroban multiplication needs spare rods for the multiplicand.
+        a.digits.max(lesson_rods(a.problem))
     } else {
         a.digits
     }

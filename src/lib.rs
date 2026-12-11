@@ -248,79 +248,13 @@ pub fn lesson(p: Problem) -> Vec<Step> {
                 );
             }
         }
-        Op::Mul => {
-            if p.b <= 9 {
-                for i in 1..=p.b {
-                    set_steps(
-                        &mut steps,
-                        &mut board,
-                        p.a * i,
-                        &format!(
-                            "{} を {}かい たすよ。いまは {}かいめ。つぎは {} になるよ。",
-                            p.a,
-                            p.b,
-                            i,
-                            p.a * i
-                        ),
-                    );
-                }
-            } else {
-                for (place, unit) in PLACES.iter().zip(POWERS).rev() {
-                    let digit = p.b / unit % 10;
-                    if digit == 0 {
-                        continue;
-                    }
-                    let partial = p.a * (digit * unit);
-                    let total = board.value() + partial;
-                    set_steps(&mut steps,&mut board,total,&format!("かけるかずを くらいごとに わけるよ。{place}のくらいは {}。{} × {} = {partial} を たすと {total} だよ。",digit*unit,p.a,digit*unit));
-                }
-            }
-        }
+        Op::Mul => multiplication_steps(&mut steps, &mut board, p),
         Op::Div => {
-            set_steps(
-                &mut steps,
-                &mut board,
-                p.a,
-                &format!(
-                    "{} を おこう。{}ずつ とって、なんかい とれるか かぞえるよ。",
-                    p.a, p.b
-                ),
-            );
-            let answer = p.answer().unwrap();
-            if answer <= 9 {
-                for i in 1..=answer {
-                    set_steps(
-                        &mut steps,
-                        &mut board,
-                        p.a - p.b * i,
-                        &format!(
-                            "{}ずつ とるよ。{}かいめ。のこりは {}。",
-                            p.b,
-                            i,
-                            p.a - p.b * i
-                        ),
-                    );
-                }
+            if lesson_rods(p) > 0 {
+                division_steps(&mut steps, &mut board, p);
             } else {
-                for (place, unit) in PLACES.iter().zip(POWERS) {
-                    let groups = (answer / unit % 10) * unit;
-                    if groups == 0 {
-                        continue;
-                    }
-                    let rest = board.value() - p.b * groups;
-                    set_steps(&mut steps,&mut board,rest,&format!("{place}のくらいで {groups}かいぶんを まとめるよ。{} × {groups} = {} を ひくと、のこりは {rest} だよ。",p.b,p.b*groups));
-                }
+                grouped_division_steps(&mut steps, &mut board, p);
             }
-            set_steps(
-                &mut steps,
-                &mut board,
-                p.answer().unwrap(),
-                &format!(
-                    "{}かい とれたね。こたえの {} を おこう。",
-                    p.answer().unwrap(),
-                    p.answer().unwrap()
-                ),
-            );
         }
     }
     steps.push(Step {
@@ -336,6 +270,280 @@ pub fn lesson(p: Problem) -> Vec<Step> {
         ),
     });
     paginate_steps(steps)
+}
+fn digits_of(n: u128) -> Vec<u128> {
+    n.to_string()
+        .bytes()
+        .map(|b| u128::from(b - b'0'))
+        .collect()
+}
+/// Rods a lesson needs. Soroban multiplication keeps the multiplicand on the
+/// left while the product grows to its right, so it needs one spare rod.
+/// Division keeps the dividend on the right while the quotient grows to its
+/// left, ending len(b)+1 rods left of the ones rod.
+pub fn lesson_rods(p: Problem) -> usize {
+    let Some(answer) = p.answer() else {
+        return 0;
+    };
+    let n = match p.op {
+        Op::Mul => digits_of(p.a).len() + digits_of(p.b).len() + 1,
+        Op::Div => digits_of(answer).len() + digits_of(p.b).len() + 1,
+        _ => return 0,
+    };
+    if n <= RODS {
+        n
+    } else {
+        0
+    }
+}
+fn rod_name(offset: usize) -> String {
+    if offset == 1 {
+        "すぐ みぎの".into()
+    } else {
+        format!("みぎ {offset}つめの")
+    }
+}
+/// Standard soroban multiplication: place the multiplicand, keep the
+/// multiplier in mind, and work from the multiplicand's last digit. Each
+/// digit is multiplied by the multiplier's digits from the left with the
+/// times table; every two-digit product starts one rod further right, and
+/// the finished multiplicand digit is cleared. The answer ends on the ones rod.
+fn multiplication_steps(steps: &mut Vec<Step>, board: &mut Board, p: Problem) {
+    let a = digits_of(p.a);
+    let b = digits_of(p.b);
+    let placed = lesson_rods(p) > 0;
+    // The multiplicand's ones digit sits this many rods left of the ones rod.
+    let shift = b.len() as u32 + 1;
+    if placed {
+        set_steps(
+            steps,
+            board,
+            p.a * 10u128.pow(shift),
+            &format!(
+                "かけられる かず {} を ひだりがわに おくよ。かける かず {} は あたまで おぼえておこう。",
+                p.a, p.b
+            ),
+        );
+    } else {
+        steps.push(Step {
+            board: board.clone(),
+            rod: None,
+            bead: 0,
+            text: format!(
+                "{} と {} は あたまで おぼえて、くくの こたえだけを おいていくよ。",
+                p.a, p.b
+            ),
+        });
+    }
+    for (i, &d) in a.iter().enumerate().rev() {
+        // Power of ten of this multiplicand digit on the board.
+        let power = (a.len() - 1 - i) as u32 + shift;
+        if d == 0 {
+            continue;
+        }
+        let place = if placed {
+            PLACES[RODS - 1 - power as usize]
+        } else {
+            ""
+        };
+        let clear = |steps: &mut Vec<Step>, board: &mut Board| {
+            debug_assert_eq!(
+                board.0[RODS - 1 - power as usize].digit(),
+                d,
+                "a carry reached the multiplicand"
+            );
+            let n = board.value() - d * 10u128.pow(power);
+            set_steps(
+                steps,
+                board,
+                n,
+                &format!("{place}のくらいの {d} は かけおわったので、はらって 0 に するよ。"),
+            );
+        };
+        if placed {
+            steps.push(Step {
+                board: board.clone(),
+                rod: None,
+                bead: 0,
+                text: if b.len() > 1 {
+                    format!(
+                        "{place}のくらいの {d} に、{} を ひだりの けたから じゅんに かけるよ。",
+                        p.b
+                    )
+                } else {
+                    format!("{place}のくらいの {d} に {} を かけるよ。", p.b)
+                },
+            });
+        }
+        for (j, &e) in b.iter().enumerate() {
+            if e == 0 {
+                continue;
+            }
+            let product = d * e;
+            // Tens digit of the product goes j+1 rods right of the multiplicand digit.
+            let ones_power = power - 2 - j as u32;
+            let total = board.value() + product * 10u128.pow(ones_power);
+            let text = if placed {
+                format!(
+                    "くくで {d}×{e}={product:02}。{d} の {} はりから {}・{} と 2けたで たすと {total}。",
+                    rod_name(j + 1),
+                    product / 10,
+                    product % 10
+                )
+            } else {
+                format!(
+                    "くくで {d}×{e}={product}。いちの けたが {}のくらいに くるように たすと {total}。",
+                    PLACES[RODS - 1 - ones_power as usize]
+                )
+            };
+            set_steps(steps, board, total, &text);
+        }
+        // The k+len(b)+1 rods to the right always hold the partial product,
+        // so no carry reaches this digit before it is cleared.
+        if placed {
+            clear(steps, board);
+        }
+    }
+}
+/// Standard soroban division: place the dividend, keep the divisor in mind,
+/// and build the quotient to the left. Compare the leading digits with the
+/// divisor: when they are as large, the quotient digit goes two rods left of
+/// the leading digit, otherwise one. Times-table products of the quotient
+/// digit and each divisor digit are then subtracted, starting one rod right
+/// of the quotient digit.
+fn division_steps(steps: &mut Vec<Step>, board: &mut Board, p: Problem) {
+    let answer = p.answer().unwrap();
+    let b = digits_of(p.b);
+    let lb = b.len() as u32;
+    set_steps(
+        steps,
+        board,
+        p.a,
+        &format!(
+            "わられる かず {} を みぎはしに おくよ。わる かず {} は あたまで おぼえておこう。",
+            p.a, p.b
+        ),
+    );
+    let mut rest = p.a;
+    let q_digits = digits_of(answer);
+    for (i, &q) in q_digits.iter().enumerate() {
+        let k = (q_digits.len() - 1 - i) as u32;
+        if q == 0 {
+            continue;
+        }
+        // The part of the remainder that the divisor goes into for this digit.
+        let part = rest / 10u128.pow(k);
+        let head_power = digits_of(rest).len() as u32 - 1;
+        let head = rest / 10u128.pow(head_power + 1 - lb);
+        let big = head >= p.b;
+        let power = k + lb + 1;
+        debug_assert_eq!(power, head_power + if big { 2 } else { 1 });
+        let place = PLACES[RODS - 1 - power as usize];
+        let total = board.value() + q * 10u128.pow(power);
+        set_steps(
+            steps,
+            board,
+            total,
+            &format!(
+                "あたまの {head} は {} {}ので、{} の {}に しょうを たてるよ。{part} の なかに {} は {q}こ。{place}のくらいに {q} を おこう。",
+                p.b,
+                if head == p.b {
+                    "と おなじな"
+                } else if big {
+                    "より おおきい"
+                } else {
+                    "より ちいさい"
+                },
+                rest / 10u128.pow(head_power),
+                if big { "2つ ひだり" } else { "すぐ ひだり" },
+                p.b
+            ),
+        );
+        for (j, &e) in b.iter().enumerate() {
+            if e == 0 {
+                continue;
+            }
+            let product = q * e;
+            let amount = product * 10u128.pow(power - 2 - j as u32);
+            rest -= amount;
+            let after = board.value() - amount;
+            set_steps(
+                steps,
+                board,
+                after,
+                &format!(
+                    "くくで {q}×{e}={product:02}。{q} の {} はりから {}・{} を ひくと、のこりは {rest}。",
+                    rod_name(j + 1),
+                    product / 10,
+                    product % 10
+                ),
+            );
+        }
+    }
+    debug_assert_eq!(rest, 0);
+    steps.push(Step {
+        board: board.clone(),
+        rod: None,
+        bead: 0,
+        text: format!(
+            "のこりは 0。たてた {answer} が こたえ。わる かずが {lb}けた なので、こたえの いちのくらいは {}つ ひだりに できるよ。",
+            lb + 1
+        ),
+    });
+    set_steps(
+        steps,
+        board,
+        answer,
+        "よみやすいように、こたえを みぎはしへ うつそう。",
+    );
+}
+/// Fallback for problems too long to place on the board: subtract the
+/// divisor in place-value groups and then set the answer.
+fn grouped_division_steps(steps: &mut Vec<Step>, board: &mut Board, p: Problem) {
+    set_steps(
+        steps,
+        board,
+        p.a,
+        &format!(
+            "{} を おこう。{}ずつ とって、なんかい とれるか かぞえるよ。",
+            p.a, p.b
+        ),
+    );
+    let answer = p.answer().unwrap();
+    if answer <= 9 {
+        for i in 1..=answer {
+            set_steps(
+                steps,
+                board,
+                p.a - p.b * i,
+                &format!(
+                    "{}ずつ とるよ。{}かいめ。のこりは {}。",
+                    p.b,
+                    i,
+                    p.a - p.b * i
+                ),
+            );
+        }
+    } else {
+        for (place, unit) in PLACES.iter().zip(POWERS) {
+            let groups = (answer / unit % 10) * unit;
+            if groups == 0 {
+                continue;
+            }
+            let rest = board.value() - p.b * groups;
+            set_steps(steps,board,rest,&format!("{place}のくらいで {groups}かいぶんを まとめるよ。{} × {groups} = {} を ひくと、のこりは {rest} だよ。",p.b,p.b*groups));
+        }
+    }
+    set_steps(
+        steps,
+        board,
+        p.answer().unwrap(),
+        &format!(
+            "{}かい とれたね。こたえの {} を おこう。",
+            p.answer().unwrap(),
+            p.answer().unwrap()
+        ),
+    );
 }
 pub(crate) fn paginate_steps(steps: Vec<Step>) -> Vec<Step> {
     let mut paged = Vec::new();
@@ -570,6 +778,89 @@ mod tests {
         }
         .answer()
         .is_none());
+    }
+    #[test]
+    fn soroban_multiplication() {
+        // Exhaustive small cases plus large ones; debug assertions check that
+        // no carry ever lands on a multiplicand digit before it is cleared.
+        let mut cases: Vec<(u128, u128)> = Vec::new();
+        for a in 0..=120 {
+            for b in 0..=120 {
+                cases.push((a, b));
+            }
+        }
+        cases.extend([
+            (999, 999),
+            (9999, 99),
+            (12345, 678),
+            (99999999999, 99999999999),
+            (123456789012, 98765432109),
+            (10u128.pow(22), 9),
+        ]);
+        for (a, b) in cases {
+            let p = Problem { a, b, op: Op::Mul };
+            if p.answer().is_none() {
+                continue;
+            }
+            let steps = lesson(p);
+            assert_eq!(steps.last().unwrap().board.value(), a * b, "{a}×{b}");
+            if lesson_rods(p) > 0 {
+                // The multiplicand is placed so that the product ends on the ones rod.
+                assert!(steps
+                    .iter()
+                    .any(|s| s.board.value() == a * 10u128.pow(b.to_string().len() as u32 + 1)));
+            }
+        }
+        let text: String = lesson(Problem {
+            a: 23,
+            b: 4,
+            op: Op::Mul,
+        })
+        .iter()
+        .map(|s| s.text.as_str())
+        .collect();
+        assert!(text.contains("くくで 3×4=12"), "{text}");
+        assert!(!text.contains("かい たす"));
+    }
+    #[test]
+    fn soroban_division() {
+        // Debug assertions check the quotient-placement rule and that the
+        // remainder reaches zero; every lesson ends on the answer.
+        let mut cases: Vec<(u128, u128)> = Vec::new();
+        for b in 1..=120 {
+            for q in 0..=120 {
+                cases.push((b * q, b));
+            }
+        }
+        cases.extend([
+            (998001, 999),
+            (9999999, 9999999),
+            (1000000, 1),
+            (99999999980000000001, 9999999999),
+            (12345678901234567890, 5),
+        ]);
+        for (a, b) in cases {
+            let p = Problem { a, b, op: Op::Div };
+            let answer = p.answer().unwrap();
+            let steps = lesson(p);
+            assert_eq!(steps.last().unwrap().board.value(), answer, "{a}÷{b}");
+            if lesson_rods(p) > 0 {
+                // The quotient forms len(b)+1 rods left of the ones rod.
+                let shifted = answer * 10u128.pow(b.to_string().len() as u32 + 1);
+                assert!(steps.iter().any(|s| s.board.value() == shifted), "{a}÷{b}");
+            }
+        }
+        let text: String = lesson(Problem {
+            a: 12,
+            b: 4,
+            op: Op::Div,
+        })
+        .iter()
+        .map(|s| s.text.as_str())
+        .collect();
+        assert!(text.contains("すぐ ひだり"), "{text}");
+        assert!(text.contains("くくで 3×4=12"), "{text}");
+        assert!(!text.contains("ずつ とる"));
     }
     #[test]
     fn carries_and_borrows() {
