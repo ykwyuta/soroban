@@ -119,8 +119,19 @@ module.exports = async function configuration(browser) {
         );
       await fits();
     }
+    // Seven levels; harder ones widen the board, and fewer rods step the level down.
     await act("edit");
-    await page.locator("#level").selectOption("2");
+    assert.equal(await page.locator("#level option").count(), 7);
+    await page.locator("#digits").selectOption("3");
+    await page.locator("#level").selectOption("5");
+    assert.equal(await page.locator("#digits").inputValue(), "5");
+    assert.equal(await page.locator(".number span").count(), 5);
+    await page.locator("#digits").selectOption("4");
+    assert.equal(await page.locator("#level").inputValue(), "4");
+    await page.locator("#digits").selectOption("3");
+    assert.equal(await page.locator("#level").inputValue(), "2");
+    await page.locator("#digits").selectOption("23");
+    await page.locator("#level").selectOption("6");
     await act("close");
     const maximum = "9".repeat(23);
     const setProblem = async (a, b, op) => {

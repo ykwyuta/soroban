@@ -281,7 +281,7 @@ const server = spawn(
       await act("edit");
       await fits();
       await page.locator("#digits").selectOption("7");
-      await page.locator("#level").selectOption("2");
+      await page.locator("#level").selectOption("6");
       await act("close");
       assert.equal(await page.locator(".number span").count(), 7);
       await fits();

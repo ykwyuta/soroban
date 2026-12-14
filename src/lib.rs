@@ -574,6 +574,27 @@ pub(crate) fn paginate_steps(steps: Vec<Step>) -> Vec<Step> {
     }
     paged
 }
+/// Difficulty levels in the usual soroban order: single digits, carries and
+/// borrows, then more digits. The last level fills the chosen rod count.
+pub const LEVELS: [(&str, &str); 7] = [
+    ("はじめの いっぽ", "こたえ 9まで"),
+    ("くりあがり", "1けた・くく"),
+    ("2けたと 1けた", ""),
+    ("2けた どうし", ""),
+    ("3けた", "かけざんは ×1けた"),
+    ("4けた", "かけざんは 3けた×2けた"),
+    ("けたいっぱい", ""),
+];
+/// The last level, whose numbers fill the selected rod count.
+pub const FULL_LEVEL: u16 = LEVELS.len() as u16 - 1;
+/// Rods a level's problems need, so the answer always fits on the board.
+pub fn level_min_digits(level: u16) -> usize {
+    match level {
+        3 | 4 => 4,
+        5 => 5,
+        _ => 3,
+    }
+}
 pub fn generate(op: Op, level: u16, mut seed: u32, digits: usize) -> Problem {
     let mut rand = |max: u128| {
         let mut bits = 0u128;
@@ -585,7 +606,7 @@ pub fn generate(op: Op, level: u16, mut seed: u32, digits: usize) -> Problem {
         }
         bits % max
     };
-    if level == 2 {
+    if level >= FULL_LEVEL {
         let cap = max_for_digits(digits);
         return match op {
             Op::Add => {
@@ -616,35 +637,76 @@ pub fn generate(op: Op, level: u16, mut seed: u32, digits: usize) -> Problem {
             }
         };
     }
+    // Uniform integer in lo..=hi.
+    let mut range = |lo: u128, hi: u128| lo + rand(hi - lo + 1);
+    // A number with exactly n digits.
+    let low = |n: u32| if n == 1 { 1 } else { 10u128.pow(n - 1) };
+    let high = |n: u32| 10u128.pow(n) - 1;
     match op {
-        Op::Add => {
-            let max = if level == 0 { 10 } else { 99 };
-            let a = rand(max);
-            Problem {
-                a,
-                b: rand(max - a + 1),
-                op,
-            }
+        Op::Add | Op::Sub => {
+            let (a, b) = match level {
+                // Answers up to 9; no carry or borrow beyond one rod.
+                0 if op == Op::Add => {
+                    let a = range(0, 9);
+                    (a, range(0, 9 - a))
+                }
+                0 => {
+                    let a = range(0, 9);
+                    (a, range(0, a))
+                }
+                // Always carry into, or borrow from, the tens rod.
+                1 if op == Op::Add => {
+                    let a = range(2, 9);
+                    (a, range(10 - a, 9))
+                }
+                1 => {
+                    let a = range(10, 18);
+                    (a, range(a - 9, 9))
+                }
+                _ => {
+                    let (da, db) = match level {
+                        2 => (2, 1),
+                        3 => (2, 2),
+                        4 => (3, 3),
+                        _ => (4, 4),
+                    };
+                    let a = range(low(da), high(da));
+                    let b = range(low(db), high(db));
+                    if op == Op::Sub && b > a {
+                        (b, a)
+                    } else {
+                        (a, b)
+                    }
+                }
+            };
+            Problem { a, b, op }
         }
-        Op::Sub => {
-            let a = rand(if level == 0 { 11 } else { 100 });
-            Problem {
-                a,
-                b: rand(a + 1),
-                op,
-            }
-        }
-        Op::Mul => Problem {
-            a: rand(if level == 0 { 5 } else { 9 }) + 1,
-            b: rand(if level == 0 { 5 } else { 9 }) + 1,
-            op,
-        },
-        Op::Div => {
-            let b = rand(if level == 0 { 5 } else { 9 }) + 1;
-            Problem {
-                a: (rand(if level == 0 { 5 } else { 9 }) + 1) * b,
-                b,
-                op,
+        Op::Mul | Op::Div => {
+            // For division these are the quotient and the divisor.
+            let (x, y) = match level {
+                0 => (range(1, 5), range(1, 5)),
+                1 => (range(1, 9), range(1, 9)),
+                2 if op == Op::Div => {
+                    // Two-digit dividend divided by one digit.
+                    let b = range(2, 9);
+                    (range(10u128.div_ceil(b), 99 / b), b)
+                }
+                2 => (range(10, 99), range(2, 9)),
+                3 if op == Op::Div => (range(2, 9), range(10, 99)),
+                3 => (range(10, 99), range(10, 99)),
+                4 if op == Op::Div => {
+                    // Three-digit dividend divided by one digit.
+                    let b = range(2, 9);
+                    (range(100u128.div_ceil(b), 999 / b), b)
+                }
+                4 => (range(100, 999), range(2, 9)),
+                _ if op == Op::Div => (range(10, 99), range(10, 99)),
+                _ => (range(100, 999), range(10, 99)),
+            };
+            if op == Op::Mul {
+                Problem { a: x, b: y, op }
+            } else {
+                Problem { a: x * y, b: y, op }
             }
         }
     }
@@ -705,7 +767,7 @@ mod tests {
     #[test]
     fn generated_lessons_end_at_answer() {
         for op in [Op::Add, Op::Sub, Op::Mul, Op::Div] {
-            for level in 0..=2 {
+            for level in 0..=FULL_LEVEL {
                 for seed in 1..=500 {
                     let p = generate(op, level, seed, 7);
                     assert_eq!(lesson(p).last().unwrap().board.value(), p.answer().unwrap());
@@ -745,7 +807,7 @@ mod tests {
             assert_eq!(Board::from_value(cap).value(), cap);
             for op in [Op::Add, Op::Sub, Op::Mul, Op::Div] {
                 for seed in 1..=20 {
-                    let p = generate(op, 2, seed, digits);
+                    let p = generate(op, FULL_LEVEL, seed, digits);
                     assert!(p.a <= cap && p.b <= cap);
                     assert!(p.answer().unwrap() <= cap);
                 }
@@ -861,6 +923,46 @@ mod tests {
         assert!(text.contains("すぐ ひだり"), "{text}");
         assert!(text.contains("くくで 3×4=12"), "{text}");
         assert!(!text.contains("ずつ とる"));
+    }
+    #[test]
+    fn levels_grow_step_by_step() {
+        let len = |n: u128| n.to_string().len();
+        for level in 0..FULL_LEVEL {
+            let cap = max_for_digits(level_min_digits(level));
+            for op in [Op::Add, Op::Sub, Op::Mul, Op::Div] {
+                for seed in 1..=2000 {
+                    let p = generate(op, level, seed, 3);
+                    let answer = p.answer().unwrap_or_else(|| panic!("{p:?}"));
+                    assert!(p.a <= cap && p.b <= cap && answer <= cap, "{level} {p:?}");
+                    let q = if op == Op::Div { answer } else { p.a };
+                    match (level, op) {
+                        (0, Op::Add | Op::Sub) => assert!(p.a.max(answer) <= 9),
+                        (1, Op::Add) => assert!(p.a <= 9 && p.b <= 9 && answer >= 10),
+                        (1, Op::Sub) => assert!(p.a >= 10 && p.b <= 9 && answer <= 9),
+                        (0, _) => assert!(q <= 5 && p.b >= 1 && p.b <= 5),
+                        (1, _) => assert!(q <= 9 && p.b >= 1 && p.b <= 9),
+                        (2, Op::Div) => assert!(len(p.a) == 2 && len(p.b) == 1),
+                        (3, Op::Div) => assert!(len(p.b) == 2 && len(answer) == 1),
+                        (4, Op::Div) => assert!(len(p.a) == 3 && len(p.b) == 1),
+                        (5, Op::Div) => assert!(len(answer) == 2 && len(p.b) == 2),
+                        (_, Op::Sub) => {
+                            let d = [0, 0, 2, 2, 3, 4][level as usize];
+                            assert!(len(p.a) == d && answer <= p.a);
+                        }
+                        _ => {
+                            let (da, db) =
+                                [(0, 0), (0, 0), (2, 1), (2, 2), (3, 1), (3, 2)][level as usize];
+                            let (da, db) = if op == Op::Add && level >= 4 {
+                                (level as usize - 1, level as usize - 1)
+                            } else {
+                                (da, db)
+                            };
+                            assert_eq!((len(p.a), len(p.b)), (da, db), "{level} {p:?}");
+                        }
+                    }
+                }
+            }
+        }
     }
     #[test]
     fn carries_and_borrows() {
